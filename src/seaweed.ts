@@ -1,0 +1,193 @@
+import * as T from 'three'
+
+function bladeTexture() {
+  const width = 96, height = 192
+  const pixels = new Uint8Array(width*height*4)
+  for (let y=0; y<height; y++) {
+    const t = y/(height-1)
+    for (let x=0; x<width; x++) {
+      const side = x/(width-1)*2-1
+      const rib = Math.exp(-side*side*390)
+      const fibres = Math.sin(134*side+3*Math.sin(10*t+side))
+      const fleck = Math.sin(53*t+5*side)*Math.sin(21*side-16*t)
+      const tone = 211+24*rib+5*fibres+7*fleck+10*Math.abs(side)**4
+      const i = 4*(y*width+x)
+      pixels[i] = tone+4*rib
+      pixels[i+1] = tone
+      pixels[i+2] = tone-12*Math.abs(side)
+      pixels[i+3] = 255
+    }
+  }
+  const texture = new T.DataTexture(pixels,width,height)
+  texture.colorSpace = T.SRGBColorSpace
+  texture.magFilter = T.LinearFilter
+  texture.minFilter = T.LinearMipmapLinearFilter
+  texture.generateMipmaps = true
+  texture.needsUpdate = true
+  return texture
+}
+
+function createClump(height: number, branched: boolean, random: () => number, rootHeight: (x:number,z:number)=>number) {
+  const positions: number[] = [], colors: number[] = [], uvs: number[] = [], indices: number[] = []
+  const dark = new T.Color(branched ? 0x625635 : 0x395538)
+  const light = new T.Color(branched ? 0xa69648 : 0x8fac52)
+  const pigment = new T.Color()
+  function blade(base: T.Vector3, angle: number, length: number, reach: number, width: number) {
+    const phase = random()*2*Math.PI, twist = (random()-.5)*1.9
+    const tint = random()*.25
+    const rows = branched ? 9 : 23, cols = 6
+    const start = positions.length/3
+    for (let row=0; row<=rows; row++) {
+      const t = row/rows
+      const arc = reach*(.25*t+.75*t*t)
+      const wobble = length*.085*t*Math.sin(5*t+phase)
+      const cx = base.x+Math.cos(angle)*arc-Math.sin(angle)*wobble
+      const cz = base.z+Math.sin(angle)*arc+Math.cos(angle)*wobble
+      const yaw = angle+twist*t+.28*Math.sin(5*t+phase)
+      const spread = width*(.045+.955*Math.sin(Math.PI*t**1.24)**.72)
+      for (let col=0; col<=cols; col++) {
+        const side = 2*col/cols-1
+        const ripple = Math.sin(24*t+phase+side*1.8)
+        const span = side*spread*(1+.14*ripple)
+        const fold = spread*(.22*(1-side*side)+.30*side*side*ripple)
+        positions.push(cx-Math.sin(yaw)*span+Math.cos(yaw)*fold,
+          base.y+length*t+.18*span*Math.sin(yaw-angle),cz+Math.cos(yaw)*span+Math.sin(yaw)*fold)
+        pigment.copy(dark).lerp(light,.19+tint+.33*t+.14*Math.abs(side)+.055*ripple)
+        colors.push(pigment.r,pigment.g,pigment.b)
+        uvs.push(col/cols,t)
+        if (row<rows && col<cols) {
+          const a = start+row*(cols+1)+col, b = a+cols+1
+          indices.push(a,a+1,b,a+1,b+1,b)
+        }
+      }
+    }
+  }
+
+  const base = new T.Vector3()
+  const count = branched ? 6 : 9
+  const stems: number[] = []
+  for (let n=0; n<count; n++) {
+    stems.push(positions.length/3)
+    const angle = n*2.4+random()*.65, size = height*(.50+.50*random())
+    const dx = Math.cos(angle), dz = Math.sin(angle)
+    const reach = (.19+.18*random())*size
+    if (!branched) {
+      base.set(dx*.06,0,dz*.06)
+      blade(base,angle,size,reach,size*(.064+.042*random()))
+      continue
+    }
+    // Each pair of lateral blades grows from the same curved stipe.
+    const joints = 9, facets = 5, start = positions.length/3
+    for (let k=0; k<=joints; k++) {
+      const t = k/joints, radius = (.013-.008*t)*size
+      base.set(dx*(.035+reach*t*t),size*t,dz*(.035+reach*t*t))
+      for (let j=0; j<facets; j++) {
+        const a = j*2*Math.PI/facets
+        positions.push(base.x+radius*Math.cos(a),base.y,base.z+radius*Math.sin(a))
+        colors.push(dark.r,dark.g,dark.b)
+        uvs.push(.5,t)
+        if (k<joints) {
+          const i = start+k*facets+j, next = start+k*facets+(j+1)%facets
+          indices.push(i,i+facets,next,next,i+facets,next+facets)
+        }
+      }
+    }
+    for (let k=2; k<=joints; k++) {
+      const t = k/joints
+      base.set(dx*(.035+reach*t*t),size*t,dz*(.035+reach*t*t))
+      const len = size*(.09+.17*Math.sin(Math.PI*t))*(.8+.3*random())
+      for (const side of [-1,1]) {
+        blade(base,angle+side*(.95+.32*random()),len,len*(.82+.42*random()),len*.14)
+      }
+    }
+  }
+  const geometry = new T.BufferGeometry()
+  const rest = new T.Float32BufferAttribute(positions,3)
+  geometry.setAttribute('position',rest)
+  geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+  geometry.setAttribute('uv',new T.Float32BufferAttribute(uvs,2))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  // Precompute two current poses. Stipes and blades share the same displacement
+  // at their junctions, with a phase lag and greater travel towards the tips.
+  geometry.morphAttributes.position = []
+  geometry.morphAttributes.normal = []
+  const restNormals = geometry.getAttribute('normal')
+  for (const phase of [0,Math.PI/2]) {
+    const bent = rest.clone()
+    for (let i=0; i<rest.count; i++) {
+      const t = rest.getY(i)/height, x = rest.getX(i), z = rest.getZ(i)
+      const wave = phase-2.2*t+.65*x+.48*z
+      const sway = height*.105*t*t
+      bent.setXYZ(i,x+sway*Math.sin(wave),rest.getY(i)-.16*sway*Math.cos(wave),z+.52*sway*Math.sin(wave+.8))
+    }
+    const pose = new T.BufferGeometry()
+    pose.setIndex(geometry.index)
+    pose.setAttribute('position',bent)
+    pose.computeVertexNormals()
+    const normals = pose.getAttribute('normal')
+    for (let i=0; i<rest.count; i++) {
+      bent.setXYZ(i,bent.getX(i)-rest.getX(i),bent.getY(i)-rest.getY(i),bent.getZ(i)-rest.getZ(i))
+      normals.setXYZ(i,normals.getX(i)-restNormals.getX(i),normals.getY(i)-restNormals.getY(i),normals.getZ(i)-restNormals.getZ(i))
+    }
+    geometry.morphAttributes.position.push(bent)
+    geometry.morphAttributes.normal.push(normals)
+  }
+  geometry.morphTargetsRelative = true
+  // Translate each stem and all its branches together after baking the sway.
+  stems.push(rest.count)
+  for (let n=0; n<count; n++) {
+    let y=Infinity
+    for (let i=stems[n]; i<stems[n]+(branched ? 5 : 7); i++) {
+      y=Math.min(y,rootHeight(rest.getX(i),rest.getZ(i))-rest.getY(i))
+    }
+    for (let i=stems[n]; i<stems[n+1]; i++) rest.setY(i,rest.getY(i)+y)
+  }
+
+  // The two signed morph weights trace an ellipse about each rest vertex.
+  const bounds = new T.Box3()
+  const [a,b] = geometry.morphAttributes.position
+  const point = new T.Vector3(), extent = new T.Vector3()
+  for (let i=0; i<rest.count; i++) {
+    extent.set(Math.hypot(a.getX(i),b.getX(i)),Math.hypot(a.getY(i),b.getY(i)),Math.hypot(a.getZ(i),b.getZ(i)))
+    bounds.expandByPoint(point.fromBufferAttribute(rest,i).sub(extent))
+    bounds.expandByPoint(point.fromBufferAttribute(rest,i).add(extent))
+  }
+  geometry.boundingBox=bounds
+  geometry.boundingSphere=bounds.getBoundingSphere(new T.Sphere())
+  return geometry
+}
+
+export function createSeaweed(surfaces: T.Mesh[], random: () => number) {
+  const group = new T.Group()
+  const material = new T.MeshStandardMaterial({
+    map:bladeTexture(), vertexColors:true, roughness:.58, side:T.DoubleSide,
+  })
+  const beds = [
+    [-3.15,-1.45,1.95],[-1.96,-1.95,1.52],[2.65,-1.70,2.1],
+    [3.53,-.48,1.35],[-3.44,.62,.96],[1.60,-1.82,1.40],
+  ]
+  const probe = new T.Raycaster(undefined,new T.Vector3(0,-1,0))
+  for (const surface of surfaces) surface.updateWorldMatrix(true,false)
+  const clumps = beds.map(([x,z,height],i) => {
+    function rootHeight(dx:number,dz:number) {
+      probe.ray.origin.set(x+dx,4,z+dz)
+      return probe.intersectObjects(surfaces,false)[0].point.y-.008
+    }
+    const mesh = new T.Mesh(createClump(height,i%2===1,random,rootHeight),material)
+    mesh.position.set(x,0,z)
+    group.add(mesh)
+    return {mesh,phase:.62*x+.40*z}
+  })
+  let elapsed = 0
+  function advance(seconds: number) {
+    elapsed += seconds
+    const tide = elapsed*.82+.22*Math.sin(elapsed*.38)
+    for (const {mesh,phase} of clumps) {
+      mesh.morphTargetInfluences![0] = Math.cos(tide+phase)
+      mesh.morphTargetInfluences![1] = Math.sin(tide+phase)
+    }
+  }
+  advance(0)
+  return {group,advance}
+}

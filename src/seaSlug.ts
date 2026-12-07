@@ -1,0 +1,295 @@
+import * as T from 'three'
+import {appendLeafVertex, createLeafRhinophore} from './leafSlug.ts'
+import {skinGrain} from './mantleSkin.ts'
+import {createMantleTexture, createRhinophore, createTentacle, createGillPlume, createCerataFan} from './slugDetails.ts'
+
+import type {Species} from './species.ts'
+
+// Keep the model root separate from its local deformation for future GLB models.
+export function createSeaSlug(variant = 0, species: Species = 'blue') {
+  const dancer = species === 'dancer'
+  const slug = new T.Group()
+  const pos: number[] = [], uvs: number[] = [], indices: number[] = []
+  const surface=species==='dragon'
+  const cerata=surface || species==='exoptata'
+  const leaf=species==='leaf'
+  const rings = 40, slices = 40
+  for (let i = 0; i <= rings; i++) {
+    const u = i / rings
+    const width = Math.pow(Math.sin(Math.PI * u), 0.57) * (0.48 + 0.22 * u)
+    const bend = .18 * Math.sin(5*u)
+    for (let j = 0; j <= slices; j++) {
+      const a = j / slices * Math.PI * 2, s = Math.sin(a), c = Math.cos(a)
+      if (leaf) {
+        appendLeafVertex(pos,u,s,c)
+      } else if (cerata) {
+        const taper = .52+.48*T.MathUtils.smoothstep(u,0,.52)
+        pos.push((u-.5)*2.6,.09+width*(.19+.36*c),width*.37*taper*s+bend)
+      } else {
+        const ripple = Math.cos(29*u + 2*s) * (dancer ? .24 : .13) * width * s*s
+        const mantle = T.MathUtils.smoothstep(u,.08,.21)
+        const rim = Math.pow(Math.abs(s),6)*mantle
+        const breadth = dancer ? 1.44 : species==='verconis' ? .72 : .98
+        const foot = T.MathUtils.smoothstep(-c,.08,.64)
+        const radius = width*breadth*(.39+.61*mantle)*(1-.38*foot)
+        const y = .09 + width*(.25+.52*c)*(.55+.45*mantle) + rim*(ripple+.038)
+        pos.push((u-.5)*2.6,y,bend+radius*s*(1+rim*(.14+ripple)))
+      }
+      uvs.push(u,j/slices)
+      if (i<rings && j<slices) {
+        const k=i*(slices+1)+j
+        indices.push(k,k+1,k+slices+1,k+1,k+slices+2,k+slices+1)
+      }
+    }
+  }
+  const geometry=new T.BufferGeometry()
+  geometry.setAttribute('position',new T.Float32BufferAttribute(pos,3))
+  geometry.setAttribute('uv',new T.Float32BufferAttribute(uvs,2))
+  geometry.setIndex(indices)
+  function mantleNormals(mesh: T.BufferGeometry) {
+    mesh.computeVertexNormals()
+    const normals = mesh.getAttribute('normal')
+    const seam = new T.Vector3(), other = new T.Vector3()
+    for (let ring=1; ring<rings; ring++) {
+      const first = ring*(slices+1), last = first+slices
+      seam.fromBufferAttribute(normals,first).add(other.fromBufferAttribute(normals,last)).normalize()
+      normals.setXYZ(first,seam.x,seam.y,seam.z)
+      normals.setXYZ(last,seam.x,seam.y,seam.z)
+    }
+    // Every UV around each pole shares one point on the nose or tail.
+    for (let i=0; i<=slices; i++) {
+      normals.setXYZ(i,-1,0,0)
+      normals.setXYZ(rings*(slices+1)+i,1,0,0)
+    }
+    return normals
+  }
+  const normal = mantleNormals(geometry)
+  // Blend two quarter-cycle poses on the GPU, including their surface normals.
+  const position = geometry.getAttribute('position')
+  geometry.morphTargetsRelative = true
+  geometry.morphAttributes.position = []
+  geometry.morphAttributes.normal = []
+  const offset = new T.Vector3()
+  function bodyOffset(x: number, phase: number, result: T.Vector3) {
+    const wave = phase + 2.7*x
+    return result.set(.045*Math.sin(wave), .016*Math.cos(wave), .13*Math.sin(phase + 1.8*x))
+  }
+  for (const phase of [0, Math.PI/2]) {
+    const pose = position.clone()
+    for (let i = 0; i < pose.count; i++) {
+      const x = position.getX(i)
+      const side = Math.sin(2*Math.PI*(i % (slices+1))/slices)
+      const width = Math.sin(Math.PI*Math.floor(i/(slices+1))/rings)
+      bodyOffset(x, phase, offset)
+      const flutter = (dancer ? .38 : .08)*width*side**4*Math.sin(phase + 4*x + side)
+      pose.setXYZ(i, x + offset.x, position.getY(i) + offset.y + flutter, position.getZ(i) + offset.z)
+    }
+    const surface = new T.BufferGeometry()
+    surface.setIndex(geometry.index)
+    surface.setAttribute('position', pose)
+    const bentNormal = mantleNormals(surface)
+    for (let i = 0; i < pose.count; i++) {
+      pose.setXYZ(i, pose.getX(i)-position.getX(i), pose.getY(i)-position.getY(i), pose.getZ(i)-position.getZ(i))
+      bentNormal.setXYZ(i, bentNormal.getX(i)-normal.getX(i), bentNormal.getY(i)-normal.getY(i), bentNormal.getZ(i)-normal.getZ(i))
+    }
+    geometry.morphAttributes.position.push(pose)
+    geometry.morphAttributes.normal.push(bentNormal)
+  }
+  const body = new T.Mesh(geometry, new T.MeshStandardMaterial({
+    map:createMantleTexture(variant,species), bumpMap:skinGrain, bumpScale:.0045,
+    roughness:.39, side:T.DoubleSide,
+  }))
+  slug.add(body)
+  const appendages: T.Group[] = []
+  const supports = new Map<T.Group,{ring:number, points:T.Vector3[]}>()
+  function supportAppendage(joint:T.Group, mesh:T.Mesh) {
+    const vertices = mesh.geometry.getAttribute('position')
+    const points = Array.from({length:vertices.count}, (_,i) =>
+      new T.Vector3().fromBufferAttribute(vertices,i).applyQuaternion(mesh.quaternion))
+    supports.set(joint,{ring:(joint.position.x/2.6+.5)*rings,points})
+  }
+  const fans = new Map<T.Group, {side: number, mesh: T.Mesh}>()
+  function mount(x:number, y:number, z:number) {
+    const joint = new T.Group()
+    joint.position.set(x,y,z)
+    slug.add(joint)
+    appendages.push(joint)
+    return joint
+  }
+  // Attach to the actual mantle profile, including its sideways bend and taper.
+  function mountOnBody(u: number, v: number, inset: number) {
+    const row = u*rings, column = T.MathUtils.euclideanModulo(v,1)*slices
+    const r = Math.floor(row), c = Math.floor(column)
+    function section(ring: number) {
+      const k = ring*(slices+1)+c
+      return new T.Vector3().fromBufferAttribute(position,k)
+        .lerp(new T.Vector3().fromBufferAttribute(position,k+1),column-c)
+    }
+    const p = section(r).lerp(section(r+1),row-r)
+    return mount(p.x,p.y-inset,p.z)
+  }
+  const horn = leaf ? createLeafRhinophore() : createRhinophore(species)
+  const skin = new T.MeshStandardMaterial({vertexColors:true,roughness:.48,side:T.DoubleSide})
+  const oral = cerata ? (surface ? createTentacle(.20,.038,0xa9c1cb,0x6886b3)
+    : createTentacle(.53,.046,0xc889c7,0xffefd9)) : undefined
+  for (const side of [-1,1]) {
+    const mesh = new T.Mesh(horn,skin)
+    mesh.rotation.x = side*(leaf ? .78 : .20)
+    mesh.rotation.z = leaf ? -.7 : -.12
+    const hornJoint = mountOnBody(.85,side*.105,leaf ? .065 : .035)
+    hornJoint.add(mesh)
+    if (leaf) supportAppendage(hornJoint,mesh)
+    if (oral) {
+      const feeler = new T.Mesh(oral,skin)
+      feeler.rotation.set(side*.65,0,-.98)
+      const joint = mountOnBody(.945,side*.17,.014)
+      joint.add(feeler)
+      if (!surface) supportAppendage(joint,feeler)
+    }
+  }
+  if(cerata){
+    const bases=surface?[.59,-.08,-.68]:[.57,.26,-.08,-.42,-.73]
+    for(const [i,x] of bases.entries()) for(const side of [-1,1]){
+      const fan=createCerataFan(surface,side,(surface?.87:.67)-i*.08)
+      const joint=mountOnBody(x/2.6+.5,side*.155,.023)
+      const mesh = new T.Mesh(fan,skin)
+      joint.add(mesh)
+      if(surface) fans.set(joint,{side,mesh})
+      else supportAppendage(joint,mesh)
+    }
+  }else if(!leaf){
+    const plume = species==='verconis' ? createGillPlume(0x153666,0x508fcc)
+      : dancer ? createGillPlume(0xba4844,0xffd4c4)
+      : createGillPlume(species==='anna' ? 0xeaa129 : 0xe27b2f,0xffe8ba)
+    const gillSkin=new T.MeshStandardMaterial({vertexColors:true,roughness:.55})
+    const plumeCount=dancer?6:7
+    for(let i=0;i<plumeCount;i++){
+      const a=(i+.14*Math.sin(2.2*i))*2*Math.PI/plumeCount
+      const radius = dancer ? .17 : .089
+      const u = .5+((species==='verconis' ? -.20 : -.54)+radius*Math.cos(a))/2.6
+      const joint = mountOnBody(u,(dancer ? .047 : .030)*Math.sin(a),.023)
+      const gill=new T.Mesh(plume,gillSkin)
+      gill.rotation.y=-a
+      gill.rotation.z=.19*Math.sin(2*a+.7)
+      gill.scale.setScalar(.86+.14*Math.sin(a+1)+.05*Math.cos(3*a))
+      joint.add(gill)
+    }
+  }
+  const anchors = appendages.map(joint => joint.position.clone())
+  function poseBody(phase: number, strength = 1, crossflow = 0) {
+    // Keep the planted foot still during rest. Gills can continue to breathe.
+    const gait = surface ? strength : Math.max(0,(strength-.08)/.92)
+    body.morphTargetInfluences![0] = gait*Math.cos(phase)
+    body.morphTargetInfluences![1] = gait*Math.sin(phase)
+    appendages.forEach((joint, i) => {
+      const anchor = anchors[i]
+      joint.position.copy(anchor).addScaledVector(bodyOffset(anchor.x, phase, offset), gait)
+      joint.rotation.x = (supports.has(joint) ? gait : strength)*.13*Math.sin(phase + 2*anchor.x + anchor.z)
+      const fan = fans.get(joint)
+      if (fan) {
+        const {side,mesh} = fan
+        const wave = 3*phase + 1.8*anchor.x + side*.28
+        mesh.morphTargetInfluences![0] = .5 + Math.min(.5,strength)*Math.sin(wave)
+        joint.rotation.y = .19*crossflow + side*strength*.52*Math.cos(wave)
+        joint.rotation.x += side*strength*.22*Math.sin(wave)
+      }
+    })
+  }
+  // Shift whole cross-sections together so the mantle keeps its thickness.
+  const rest = position.clone()
+  // Enclose both signs of the two blended morphs, including poses between targets.
+  const [poseA,poseB] = geometry.morphAttributes.position!
+  let poseRadius = 0
+  for (let i=0; i<rest.count; i++) {
+    const x=Math.abs(rest.getX(i))+Math.hypot(poseA.getX(i),poseB.getX(i))
+    const y=Math.abs(rest.getY(i))+Math.hypot(poseA.getY(i),poseB.getY(i))
+    const z=Math.abs(rest.getZ(i))+Math.hypot(poseA.getZ(i),poseB.getZ(i))
+    poseRadius=Math.max(poseRadius,Math.hypot(x,y,z))
+  }
+  geometry.boundingSphere = new T.Sphere(new T.Vector3(),poseRadius)
+  const lifts = new Float32Array(rings+1)
+  geometry.attributes.position = new T.Float32BufferAttribute(position.array,3).setUsage(T.DynamicDrawUsage)
+  const grounded = geometry.attributes.position
+  const groundedNormals = new T.Float32BufferAttribute(normal.array,3).setUsage(T.DynamicDrawUsage)
+  geometry.setAttribute('normal', groundedNormals)
+  let launchHeight: number | undefined
+  function settleOnGround(heightAt: (x:number,z:number)=>number, swim = 0, swimHeight?: number) {
+    const scale = slug.scale.x
+    const cos = Math.cos(slug.rotation.y), sin = Math.sin(slug.rotation.y)
+    const [weightA,weightB] = body.morphTargetInfluences!
+    for (let ring=0; ring<=rings; ring++) {
+      let lift = -Infinity
+      for(let side=0;side<slices;side++) {
+        const i=ring*(slices+1)+side
+        const x=rest.getX(i)+weightA*poseA.getX(i)+weightB*poseB.getX(i)
+        const y=rest.getY(i)+weightA*poseA.getY(i)+weightB*poseB.getY(i)
+        const z=rest.getZ(i)+weightA*poseA.getZ(i)+weightB*poseB.getZ(i)
+        const wx=slug.position.x+scale*(cos*x+sin*z)
+        const wz=slug.position.z+scale*(cos*z-sin*x)
+        lift=Math.max(lift,heightAt(wx,wz)/scale-y)
+      }
+      lifts[ring]=lift
+    }
+    // Projecting rhinophores, oral tentacles and cerata can reach a ledge before the foot.
+    for (const [joint,{ring,points}] of supports) {
+      let support = -Infinity
+      for (const point of points) {
+        offset.copy(point).applyQuaternion(joint.quaternion).add(joint.position)
+        const wx=slug.position.x+scale*(cos*offset.x+sin*offset.z)
+        const wz=slug.position.z+scale*(cos*offset.z-sin*offset.x)
+        support=Math.max(support,heightAt(wx,wz)/scale-offset.y)
+      }
+      const base = Math.floor(ring)
+      lifts[base]=Math.max(lifts[base],support)
+      lifts[base+1]=Math.max(lifts[base+1],support)
+    }
+    // Bridge abrupt changes between adjacent sections without lowering any foot.
+    const maxStep=.065
+    for(let r=1;r<=rings;r++) lifts[r]=Math.max(lifts[r],lifts[r-1]-maxStep)
+    for(let r=rings-1;r>=0;r--) lifts[r]=Math.max(lifts[r],lifts[r+1]-maxStep)
+    if (swim === 0 || launchHeight === undefined) launchHeight = lifts[rings/2]*scale
+    if (swim > 0) {
+      const cruise = (swimHeight ?? launchHeight+scale*(1.18+.10*weightB))/scale
+      for (let r=0; r<=rings; r++) {
+        // The head releases first. The trailing foot stays close to the substrate.
+        const release = swim+.70*(2*r/rings-1)*swim*(1-swim)
+        lifts[r] = T.MathUtils.lerp(lifts[r],Math.max(lifts[r]+.16,cruise),release)
+      }
+    }
+    const center=lifts[rings/2]
+    slug.position.y=center*scale+.003
+    let maxShift=0
+    for(let ring=0;ring<=rings;ring++) {
+      const shift=lifts[ring]-center
+      maxShift=Math.max(maxShift,Math.abs(shift))
+      const lo=Math.max(0,ring-1), hi=Math.min(rings,ring+1)
+      const slope=(lifts[hi]-lifts[lo])/((hi-lo)*2.6/rings)
+      for(let side=0;side<=slices;side++){
+        const i=ring*(slices+1)+side
+        grounded.setY(i,rest.getY(i)+shift)
+        groundedNormals.setX(i,normal.getX(i)-slope*normal.getY(i))
+      }
+    }
+    grounded.needsUpdate=true
+    geometry.boundingSphere!.radius=poseRadius+maxShift
+    groundedNormals.needsUpdate=true
+    appendages.forEach((joint,i)=>{
+      const ring=(anchors[i].x/2.6+.5)*rings
+      const base=Math.floor(ring)
+      joint.position.y+=T.MathUtils.lerp(lifts[base],lifts[base+1],ring-base)-center
+    })
+  }
+  body.frustumCulled=false
+  poseBody(0)
+  function viewSamples() {
+    body.updateWorldMatrix(true,false)
+    // Include the tips and both flanks: a rock may hide half the mantle
+    // while leaving its centerline visible.
+    return [[.1,0],[.32,.18],[.32,-.18],[.55,0],[.75,.18],[.75,-.18],[.92,0]].map(([u,v]) => {
+      const around=T.MathUtils.euclideanModulo(v+(surface ? .5 : 0),1)
+      const index=Math.round(u*rings)*(slices+1)+Math.round(around*slices)
+      return body.getVertexPosition(index,new T.Vector3()).applyMatrix4(body.matrixWorld)
+    })
+  }
+  return {slug, poseBody, settleOnGround, viewSamples}
+}

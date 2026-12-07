@@ -1,0 +1,126 @@
+import assert from 'node:assert/strict'
+import {Vector3} from 'three'
+import {createAquarium} from '../src/aquarium.ts'
+import {createCrawl} from '../src/crawl.ts'
+import {createSurfaceDrift} from '../src/surfaceDrift.ts'
+import {createSeaSlug} from '../src/seaSlug.ts'
+import {createGroundHeight} from '../src/ground.ts'
+
+const aquarium=createAquarium()
+const ground=createGroundHeight(aquarium.surfaces)
+const model=createSeaSlug(3,'dancer')
+const swimmer=createCrawl(model.slug,aquarium,.25,8,true,.45)
+const blue=createCrawl(createSeaSlug().slug,aquarium,.5,1)
+assert(swimmer.wake(true))
+blue.wake(true)
+let airborne=false,landed=false,liftoffs=0,lastSwim=0
+const point=new Vector3()
+for(let tick=0;tick<900;tick++) {
+  const activity=swimmer.advance(.2)
+  blue.advance(.2)
+  assert.equal(blue.swim,0)
+  const swim=swimmer.swim
+  if(swim>0 && lastSwim===0) liftoffs++
+  if(swim===1) airborne=true
+  if(airborne && swim===0) landed=true
+  assert(Math.abs(swim-lastSwim)<.11)
+  lastSwim=swim
+  const phase=tick*.25
+  model.poseBody(phase,.08+.92*Math.max(activity,swimmer.stroke))
+  model.settleOnGround(ground,swim)
+  model.slug.updateMatrixWorld()
+  const body=model.slug.children[0]
+  for(let i=tick%29;i<body.geometry.attributes.position.count;i+=29) {
+    body.getVertexPosition(i,point).applyMatrix4(body.matrixWorld)
+    assert(point.y>=0 && point.y<3.4 && Math.abs(point.x)<4.5 && Math.abs(point.z)<2.75)
+    if(swim===1) assert(point.y>ground(point.x,point.z))
+  }
+}
+assert(landed && liftoffs>=2)
+console.log('Tap, natural swimming, landing and tank bounds verified')
+
+// Isolate takeoff from changing terrain. A tap on a rock and on the sand
+// should give the same clearance, with a visible stroke before either liftoff.
+for (const elevation of [0,.8]) {
+  const dancer = createSeaSlug(3,'dancer')
+  const crawl = createCrawl(dancer.slug,aquarium,0,30,true,.45)
+  const floor = () => elevation
+  function frame(dt) {
+    crawl.advance(dt)
+    dancer.poseBody(0,.08+.92*crawl.stroke)
+    dancer.settleOnGround(floor,crawl.swim)
+    return dancer.slug.position.y-elevation
+  }
+  let priorHeight = frame(0)
+  assert(crawl.wake(true))
+  frame(.8)
+  assert(crawl.stroke>.25 && crawl.swim===0)
+  assert(!crawl.wake(true))
+  let peak = 0, returned = false
+  for (let i=0; i<300; i++) {
+    const height = frame(.1)
+    assert(Math.abs(height-priorHeight)<.035)
+    priorHeight = height
+    peak = Math.max(peak,height)
+    if (peak>.45 && crawl.swim===0) { returned=true; break }
+  }
+  assert(peak>.45 && peak<.75 && returned)
+}
+
+const dragon=createSeaSlug(0,'dragon')
+const drift=createSurfaceDrift(dragon.slug,.37)
+const fans = []
+dragon.slug.traverse(part => {
+  if (part.isMesh && part.geometry.morphAttributes.position?.length === 1) fans.push(part)
+})
+assert.equal(fans.length,6)
+for (const fan of fans) {
+  const rest = fan.geometry.getAttribute('position')
+  const curled = fan.geometry.morphAttributes.position[0]
+  let tip = 0
+  for (let i=1; i<rest.count; i++) {
+    if (Math.abs(rest.getZ(i)) > Math.abs(rest.getZ(tip))) tip = i
+  }
+  assert(new Vector3().fromBufferAttribute(rest,tip).distanceTo(point.fromBufferAttribute(curled,tip)) > .2)
+  dragon.poseBody(0,.35)
+  const start = fan.morphTargetInfluences[0]
+  dragon.poseBody(Math.PI/3,.35)
+  assert(Math.abs(fan.morphTargetInfluences[0]-start) > .05)
+}
+drift.advance(0,false)
+const prior=new Vector3()
+let belowSurface = false, returnsToSurface = 0
+for(let tick=0;tick<2400;tick++){
+  prior.copy(dragon.slug.position)
+  drift.advance(.25,false)
+  const {x,y,z}=dragon.slug.position
+  const horizontalStep=Math.hypot(x-prior.x,z-prior.z)
+  assert(horizontalStep>.008 && horizontalStep<.08)
+  assert(y>2.08 && y<3.34)
+  assert(Math.abs(y-prior.y)<.11)
+  if (y<2.57) belowSurface = true
+  if (belowSurface && y>3.22) {
+    belowSurface = false
+    returnsToSurface++
+  }
+  assert(Math.abs(x)<3 && Math.abs(z)<1.8)
+}
+assert(returnsToSurface>=15)
+drift.wake()
+assert(drift.advance(.1,false)>drift.advance(5,false))
+prior.copy(dragon.slug.position)
+drift.advance(0,false)
+assert(dragon.slug.position.equals(prior))
+drift.advance(.25,true)
+const reducedHeight = dragon.slug.position.y
+drift.advance(8,true)
+assert.equal(dragon.slug.position.y,reducedHeight)
+console.log('Drift, repeated dips and resurfacing, reduced motion and tap response verified')
+
+// Retrigger during decay without resetting the current pose.
+const response=createSurfaceDrift(createSeaSlug(5,'dragon').slug,.37)
+assert(response.wake())
+const before=response.advance(55/60,false)
+assert(response.wake())
+assert(Math.abs(response.advance(0,false)-before)<1e-8)
+assert(response.advance(1/60,false)>before)
