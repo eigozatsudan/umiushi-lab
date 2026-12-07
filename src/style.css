@@ -21,7 +21,7 @@
 #selection-caption {
   grid-area: 1 / 1; align-self: center; z-index: 1; pointer-events: none;
   padding: 6px 22px 6px 9px; color: var(--mint); font: 12px/1.45 var(--mono);
-  overflow-wrap: anywhere;
+  word-break: keep-all; overflow-wrap: anywhere;
 }
 .specimen-picker::after {
   content: ''; position: absolute; right: 9px; top: calc(50% - 4px);
@@ -58,7 +58,7 @@
 .observation-controls #wake-status:empty { display: none; }
 @media (min-width: 781px) {
   .plate img { height: 132px; }
-  .spec h2 { line-height: 1.35; min-height: 2.7em; }
+  .spec h2 { line-height: 1.35; }
   .viewer { align-self: start; }
 }
 @media (max-width: 780px) {
@@ -73,10 +73,10 @@
   .viewer {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(188px, 27%);
-    grid-template-rows: 38px 1fr auto;
+    grid-template-rows: 50px 1fr auto;
     min-height: min(100dvh, 440px);
   }
-  .viewer .bar { grid-column: 1 / -1; height: 38px; }
+  .viewer .bar { grid-column: 1 / -1; height: 50px; }
   .viewport { grid-column: 1; grid-row: 2 / 4; height: auto; }
   .viewport canvas { position: absolute; inset: 0; }
   .viewer .observation-controls { grid-column: 2; grid-row: 2; align-content: start; gap: 6px; padding: 8px 10px 4px; border-top: 0; }
@@ -88,9 +88,13 @@
 }
 
 .view-tools { display:flex; gap:6px; }
+#tank-controls { display:flex; flex-wrap:wrap; column-gap:.8em; }
+#tank-controls > span { white-space:nowrap; }
 .view-tools button { padding:6px 10px; font:inherit; font-size:12px; }
 .view-tools [aria-pressed="true"], #capture { color:var(--mint); border-color:#315c5d; background:#173338; }
 #capture:disabled { opacity:.5; cursor:default; }
+#capture { min-width:8.5em; }
+#capture.saved { background:var(--mint); color:#10262a; }
 #journal-status { color:#a8bdc5; font-size:13px; }
 #journal-status:empty { margin:0; }
 #observation-cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,265px),1fr)); gap:14px; }
@@ -98,3 +102,11 @@
 .journal img { display:block; width:100%; aspect-ratio:2 / 1; object-fit:contain; background:#101a23; }
 .journal figcaption { display:grid; gap:5px; padding:10px 14px; font-size:14px; }
 .journal figcaption span { font-size:12px; color:#a8bdc5; }
+
+@media (max-width:780px), (pointer:coarse) {
+  .viewer .bar { padding-inline:10px; }
+  .view-tools button, .actions button { min-height:42px; min-width:42px; }
+  .actions { column-gap:8px; }
+  .key-hint { display:none; }
+  .journal img { aspect-ratio:auto; height:auto; }
+}

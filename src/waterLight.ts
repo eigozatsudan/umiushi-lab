@@ -1,5 +1,19 @@
 import * as T from 'three'
 
+// Keep the cool surface reflection narrow on the damp mantle and appendages.
+export function addMoonReflection(material:T.MeshStandardMaterial, strength:T.Uniform<number>) {
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.moonReflection=strength
+    shader.fragmentShader='uniform float moonReflection;\n'+shader.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      `float grazing = 1.0 - saturate(dot(normal, normalize(vViewPosition)));
+       vec3 moon = mat3(viewMatrix) * normalize(vec3(-0.35, 0.8, -0.5));
+       float rim = pow(grazing, 3.0) * smoothstep(-0.35, 0.6, dot(normal, moon));
+       outgoingLight += moonReflection * rim * vec3(0.14, 0.27, 0.38);
+       #include <opaque_fragment>`)
+  }
+}
+
 export function createWaterLight(mobile: boolean) {
   // Project a low-contrast ripple pattern with the light. It follows the tank,
   // so a moving animal passes through the same highlights as the surrounding rock.

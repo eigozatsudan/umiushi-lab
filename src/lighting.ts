@@ -12,10 +12,10 @@ export const lightingPresets = {
     lamp:0xffbc87, lampIntensity:16, shade:.10,
   },
   night: {
-    sky:0x9bbdee, ground:0x58637c, ambient:.72, sun:0xabcfff, sunIntensity:.55,
-    waterLight:0x99cafa, waterIntensity:66, fog:0x193552, density:.036, water:0x67899c, room:0x354454,
+    sky:0x9bbdee, ground:0x58637c, ambient:.72, sun:0xbfdaff, sunIntensity:.86,
+    waterLight:0xaad4ff, waterIntensity:93, fog:0x193552, density:.036, water:0x67899c, room:0x354454,
     horizon:['#293b5c','#67738b'], hills:['#404f64','#2a3848'],
-    lamp:0xffb477, lampIntensity:2.8, shade:.16,
+    lamp:0xffb477, lampIntensity:1.1, shade:.055,
   },
 }
 

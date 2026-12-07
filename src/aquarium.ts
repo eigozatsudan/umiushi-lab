@@ -2,7 +2,16 @@ import * as T from 'three'
 import {createSubstrate} from './substrate.ts'
 import {createSeaweed} from './seaweed.ts'
 
-function createWaterSurface() {
+// Both the glass outline and the water's meniscus contribute a bright line at the far rim.
+const rimShader = `
+  uniform float waterlineView;
+  float rimVisibility(vec2 positionXZ) {
+    float towardCamera = dot(positionXZ, vec2(viewMatrix[0].z,viewMatrix[2].z));
+    return 1.0 - .92*waterlineView*(1.0-smoothstep(-.8,.8,towardCamera));
+  }
+`
+
+function createWaterSurface(waterlineView:T.Uniform<number>) {
   const swimmer = new T.Vector3()
   const heading = new T.Vector2(1,0)
   const frameSize = new T.Vector2()
@@ -10,7 +19,7 @@ function createWaterSurface() {
     transparent:true, depthWrite:false, side:T.DoubleSide,
     forceSinglePass:true,
     uniforms:{
-      phase:{value:0}, tint:{value:new T.Color()}, swimmer:{value:swimmer}, heading:{value:heading},
+      phase:{value:0}, tint:{value:new T.Color()}, swimmer:{value:swimmer}, heading:{value:heading}, waterlineView,
       background:{value:null as T.FramebufferTexture|null}, frameSize:{value:frameSize}, refractStrength:{value:0},
     },
     vertexShader:`
@@ -21,6 +30,7 @@ function createWaterSurface() {
       }
     `,
     fragmentShader:`
+      ${rimShader}
       varying vec3 surface;
       uniform float phase;
       uniform vec3 tint, swimmer;
@@ -39,7 +49,7 @@ function createWaterSurface() {
         float glint = windowLight*(.28+.72*smoothstep(-.35,.95,ripple));
         vec2 rim = vec2(4.49,2.74)-abs(p);
         float edge = min(rim.x,rim.y);
-        float meniscus = 1.0-smoothstep(.009,.026+fwidth(edge),edge);
+        float meniscus = (1.0-smoothstep(.009,.026+fwidth(edge),edge))*rimVisibility(p);
         vec2 delta = p-swimmer.xz;
         vec2 local = vec2(dot(delta,heading),dot(delta,vec2(-heading.y,heading.x)));
         float radius = length(local*vec2(.92,1.4));
@@ -96,9 +106,21 @@ export function createAquarium() {
   const box=new T.BoxGeometry(9,glassHeight,5.5)
   const glass=new T.Mesh(box,new T.MeshBasicMaterial({color:0x70ced5,transparent:true,opacity:.088,depthWrite:false,side:T.DoubleSide}))
   glass.position.y=glassHeight/2;tank.add(glass)
-  const edges=new T.LineSegments(new T.EdgesGeometry(box),new T.LineBasicMaterial({color:0xa8eaeb,transparent:true,opacity:.77}))
+  const waterlineView=new T.Uniform(0)
+  const edgeMaterial=new T.LineBasicMaterial({color:0xa8eaeb,transparent:true,opacity:.77})
+  edgeMaterial.onBeforeCompile=shader=>{
+    shader.uniforms.waterlineView=waterlineView
+    shader.vertexShader='varying vec2 rimXZ;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\n rimXZ = (modelMatrix * vec4(position,1.0)).xz;')
+    shader.fragmentShader='varying vec2 rimXZ;\n'+rimShader+shader.fragmentShader.replace('#include <color_fragment>',
+      '#include <color_fragment>\n diffuseColor.a *= rimVisibility(rimXZ);')
+  }
+  const edges=new T.LineSegments(new T.EdgesGeometry(box),edgeMaterial)
   edges.position.copy(glass.position);tank.add(edges)
-  const waterSurface=createWaterSurface()
+  const waterSurface=createWaterSurface(waterlineView)
+  function setWaterlineView(active:boolean) {
+    waterlineView.value=active ? 1 : 0
+  }
   tank.add(waterSurface)
   const coords=Array.from({length:300},(_,i)=>i%3===1?random()*3.3:(random()-.5)*(i%3===0?8.7:5.3))
   const dust=new T.BufferGeometry()
@@ -126,5 +148,5 @@ export function createAquarium() {
     `,
   }))
   tank.add(particles)
-  return {tank,particles,waterSurface,seaweed,surfaces,centerRock,leftRock,rightRock}
+  return {tank,particles,waterSurface,setWaterlineView,seaweed,surfaces,centerRock,leftRock,rightRock}
 }

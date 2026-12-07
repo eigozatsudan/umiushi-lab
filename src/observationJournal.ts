@@ -1,4 +1,5 @@
 type Observation = {
+  view?:'specimen'|'waterline'|'overview'
   specimen:string
   lighting:string
   time:number
@@ -14,28 +15,38 @@ function openJournal(): Promise<IDBDatabase> {
   })
 }
 
-export async function setupObservationJournal(canvas:HTMLCanvasElement, capture:()=>Omit<Observation,'image'>) {
+export async function setupObservationJournal(canvas:HTMLCanvasElement, capture:()=>Required<Omit<Observation,'image'>>) {
   const button = document.querySelector<HTMLButtonElement>('#capture')!
   const gallery = document.getElementById('observation-cards')!
   const status = document.getElementById('journal-status')!
+  const captureLabel = button.textContent
+  let feedbackTimer = 0
   const formatter = new Intl.DateTimeFormat('ja-JP',{dateStyle:'medium',timeStyle:'short'})
   let db:IDBDatabase|undefined
 
   function display(card:Observation) {
+    // Older cards recorded the selection but not what the camera was showing.
+    const title = card.view==='specimen' ? card.specimen : card.view==='waterline' ? '水面の観察' : '水槽の観察'
     const figure = document.createElement('figure')
     const image = new Image()
     image.src = URL.createObjectURL(card.image)
-    image.alt = card.specimen+'を選択して撮影した水槽'
+    image.alt = title+'の写真'
     image.loading = 'lazy'
     const caption = document.createElement('figcaption')
-    const specimen = document.createElement('strong')
-    specimen.textContent = card.specimen
+    const heading = document.createElement('strong')
+    heading.textContent = title
+    caption.append(heading)
+    if (card.view!=='specimen') {
+      const selection = document.createElement('span')
+      selection.textContent = '撮影時の選択個体　'+card.specimen
+      caption.append(selection)
+    }
     const details = document.createElement('span')
     const time = document.createElement('time')
     time.dateTime = new Date(card.time).toISOString()
     time.textContent = formatter.format(card.time)
     details.append(time,' · '+card.lighting)
-    caption.append(specimen,details)
+    caption.append(details)
     figure.append(image,caption)
     gallery.prepend(figure)
   }
@@ -57,6 +68,9 @@ export async function setupObservationJournal(canvas:HTMLCanvasElement, capture:
 
   button.disabled = false
   button.onclick = async ()=>{
+    window.clearTimeout(feedbackTimer)
+    button.classList.remove('saved')
+    button.textContent = '保存中…'
     button.disabled = true
     try {
       // Copy immediately after rendering, before WebGL clears its drawing buffer.
@@ -79,13 +93,21 @@ export async function setupObservationJournal(canvas:HTMLCanvasElement, capture:
           write.onabort = ()=>reject(write.error)
         })
         status.textContent = '観察カードをこの端末に保存しました。'
+        button.textContent = '✓ 保存しました'
+        button.classList.add('saved')
       } catch {
         status.textContent = '端末に保存できませんでした。カードはページを閉じるまで表示されます。'
+        button.textContent = '一時表示のみ'
       }
     } catch {
       status.textContent = '撮影できませんでした。水槽が表示されてからもう一度お試しください。'
+      button.textContent = '撮影できません'
     } finally {
       button.disabled = false
+      feedbackTimer = window.setTimeout(()=>{
+        button.textContent = captureLabel
+        button.classList.remove('saved')
+      },2400)
     }
   }
 }

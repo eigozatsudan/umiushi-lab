@@ -9,7 +9,7 @@ import {setupObservationJournal} from './observationJournal'
 import {createControls} from './controls'
 import {createAquarium} from './aquarium'
 import {createRoom} from './room'
-import {createWaterLight} from './waterLight'
+import {addMoonReflection, createWaterLight} from './waterLight'
 import {lightingForHour, lightingPresets} from './lighting'
 import {createSnail} from './snail'
 import {species, type Species} from './species'
@@ -28,14 +28,14 @@ export function startScene(canvas: HTMLCanvasElement) {
   const ambient = new T.HemisphereLight()
   const light = new T.DirectionalLight()
   const waterLight = createWaterLight(mobile.matches)
+  const moonReflection = new T.Uniform(0)
   const lighting = document.querySelector<HTMLSelectElement>('#lighting')!
   const viewport = document.getElementById('viewport')!
   const room = createRoom()
   const aquarium=createAquarium()
   const roomBackground = new T.Color()
   const inspectionLight = new T.PointLight(0xffe6b8,0,2.2)
-  const tankControls = document.getElementById('tank-controls')!
-  const dayHint = tankControls.textContent
+  const tapHint = document.getElementById('tap-hint')!
   let lightSeconds = 0
   function applyLighting() {
     const value = lighting.value
@@ -51,6 +51,10 @@ export function startScene(canvas: HTMLCanvasElement) {
     if (mode==='dusk') {
       light.position.set(-6,3,-5.6)
       waterLight.position.set(-5.4,3.5,-5.6)
+    } else if (mode==='night') {
+      // Raking moonlight catches the wet mantle and feelers against the darker sand.
+      light.position.set(2,3,-6)
+      waterLight.position.set(-1.8,5.8,-4.2)
     } else {
       light.position.set(-3,8,4)
       waterLight.position.set(-2.4,8.2,-2.1)
@@ -61,7 +65,7 @@ export function startScene(canvas: HTMLCanvasElement) {
     aquarium.waterSurface.material.uniforms.tint.value.setHex(preset.water)
     roomBackground.setHex(preset.room)
     viewport.classList.toggle('night', mode==='night')
-    tankControls.textContent = mode==='night' ? 'タップで照らす・起こす · ドラッグ・矢印キーで回転' : dayHint
+    tapHint.textContent = mode==='night' ? 'タップで照らす・起こす' : 'タップで起こす'
     lightSeconds = 0
     inspectionLight.intensity = 0
   }
@@ -103,6 +107,7 @@ export function startScene(canvas: HTMLCanvasElement) {
     slug.traverse(part => {
       if (!(part instanceof T.Mesh)) return
       part.castShadow = part.receiveShadow = true
+      if (part.material instanceof T.MeshStandardMaterial) addMoonReflection(part.material,moonReflection)
     })
     const drift=kind==='dragon' ? createSurfaceDrift(slug) : undefined
     const crawl=drift ? undefined : createCrawl(slug,aquarium,(start+groundIndex/groundCount)%1,initialRests[groundIndex++],info.swims,.45)
@@ -200,7 +205,7 @@ export function startScene(canvas: HTMLCanvasElement) {
   }
   function framingDistance() {
     if (following) return specimenDistance(camera.position.clone().sub(controls.target).normalize())
-    if (waterlineView) return Math.max(6,3.6/(Math.tan(T.MathUtils.degToRad(camera.fov/2))*camera.aspect))
+    if (waterlineView) return Math.max(3.6,1.6/(Math.tan(T.MathUtils.degToRad(camera.fov/2))*camera.aspect))
     return overview.distance(camera.fov,camera.aspect)
   }
   function stopOrbit() {
@@ -210,8 +215,9 @@ export function startScene(canvas: HTMLCanvasElement) {
   }
   function setWaterline(active:boolean) {
     waterlineView=active
+    aquarium.setWaterlineView(active)
     waterlineButton.setAttribute('aria-pressed',String(active))
-    controls.maxPolarAngle=active ? Math.PI*.56 : defaultPolarLimit
+    controls.maxPolarAngle=active ? Math.PI*.62 : defaultPolarLimit
   }
   function reset(atWaterline=false){
     stopOrbit()
@@ -221,12 +227,16 @@ export function startScene(canvas: HTMLCanvasElement) {
     autoView=false
     setWaterline(atWaterline)
     controls.minDistance=2.2
-    if (atWaterline) controls.target.set(0,aquarium.waterSurface.position.y-.43,0)
+    if (atWaterline) controls.target.copy(surfaceSwimmer.slug.position)
     else controls.target.copy(overview.target)
     const distance=framingDistance()
     camera.position.copy(controls.target)
-    if (atWaterline) camera.position.add(new T.Vector3(0,-.43,distance))
-    else camera.position.addScaledVector(overview.direction,distance)
+    if (atWaterline) {
+      // Frame the swimmer against the bare stretch of back wall between the window and shelf.
+      const direction=new T.Vector3(controls.target.x+.95,0,controls.target.z+8).normalize()
+      direction.y=-.36
+      camera.position.addScaledVector(direction.normalize(),distance)
+    } else camera.position.addScaledVector(overview.direction,distance)
     controls.update()
     viewName.textContent=atWaterline ? '水面ビュー' : 'PERSPECTIVE'
   }
@@ -308,11 +318,13 @@ export function startScene(canvas: HTMLCanvasElement) {
   const wakeStatus=document.getElementById('wake-status')!
   let clearStatus=0
   function showPortrait() {
+    moonReflection.value=0
     selected.photo ||= takePortrait(selected.slug)
     if (selected.photo) specimenImage.src=selected.photo
     else specimenImage.removeAttribute('src')
   }
   function renderView(time:number) {
+    moonReflection.value=lighting.value==='night' ? 1 : 0
     const swimmer=surfaceSwimmer.slug
     water.swimmer.value.copy(swimmer.position)
     water.heading.value.set(Math.cos(swimmer.rotation.y),-Math.sin(swimmer.rotation.y))
@@ -323,7 +335,11 @@ export function startScene(canvas: HTMLCanvasElement) {
   function select(index:number){
     selected=specimens[index]
     selector.selectedIndex=index
-    selectionCaption.textContent=selector.options[index].text
+    selectionCaption.replaceChildren(selected.id+'　')
+    selected.info.name.split('・').forEach((part,i)=>{
+      if (i) selectionCaption.append('・',document.createElement('wbr'))
+      selectionCaption.append(part)
+    })
     showPortrait()
     wakeStatus.textContent=''
     specimenImage.alt=selected.info.name+'の模型'
@@ -342,7 +358,10 @@ export function startScene(canvas: HTMLCanvasElement) {
   void setupObservationJournal(canvas,()=>{
     if (renderer.getContext().isContextLost()) throw new Error('WebGL context lost')
     renderView(performance.now())
-    return {specimen:selected.id+' '+selected.info.name,lighting:lighting.selectedOptions[0].text,time:Date.now()}
+    return {
+      view:following ? 'specimen' : waterlineView ? 'waterline' : 'overview',
+      specimen:selected.id+' '+selected.info.name,lighting:lighting.selectedOptions[0].text,time:Date.now(),
+    }
   })
   selector.onchange=()=>select(selector.selectedIndex)
   function zoom(factor:number){
