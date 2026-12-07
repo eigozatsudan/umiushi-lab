@@ -6,6 +6,8 @@ type Observation = {
   image:Blob
 }
 
+export type CaptureObservation = () => Required<Omit<Observation,'image'>>
+
 function openJournal(): Promise<IDBDatabase> {
   return new Promise((resolve,reject)=>{
     const request = indexedDB.open('umiushi-observations',1)
@@ -15,7 +17,7 @@ function openJournal(): Promise<IDBDatabase> {
   })
 }
 
-export async function setupObservationJournal(canvas:HTMLCanvasElement, capture:()=>Required<Omit<Observation,'image'>>) {
+export async function setupObservationJournal(canvas:HTMLCanvasElement, capture?:CaptureObservation) {
   const button = document.querySelector<HTMLButtonElement>('#capture')!
   const gallery = document.getElementById('observation-cards')!
   const status = document.getElementById('journal-status')!
@@ -48,7 +50,10 @@ export async function setupObservationJournal(canvas:HTMLCanvasElement, capture:
     details.append(time,' · '+card.lighting)
     caption.append(details)
     figure.append(image,caption)
-    gallery.prepend(figure)
+    figure.dataset.time = String(card.time)
+    let next = gallery.firstElementChild
+    while (next && Number(next.getAttribute('data-time'))>card.time) next = next.nextElementSibling
+    gallery.insertBefore(figure,next)
   }
 
   try {
@@ -61,11 +66,17 @@ export async function setupObservationJournal(canvas:HTMLCanvasElement, capture:
     })
     for (const card of records.result) display(card)
     if (records.result.length) status.textContent = ''
+    else if (!capture) status.textContent = '保存された観察カードはありません。'
   } catch {
     db = undefined
-    status.textContent = 'このブラウザでは、撮影したカードはページを閉じるまで表示されます。'
+    status.textContent = capture ? 'このブラウザでは、撮影したカードはページを閉じるまで表示されます。'
+      : '保存された観察カードを読み込めませんでした。'
   }
 
+  if (!capture) {
+    db?.close()
+    return
+  }
   button.disabled = false
   button.onclick = async ()=>{
     window.clearTimeout(feedbackTimer)

@@ -2,6 +2,34 @@
 @media(max-width:780px){main{width:94%;margin:22px auto}.layout{grid-template-columns:1fr}.viewport{height:clamp(275px,58vw,415px)}.subbrand,.divider{display:none}.spec{display:flow-root}.plate{float:right;width:36%;margin-left:12px}.plate img{height:74px}.spec dl{clear:both}.envgrid{gap:6px}article{padding:12px 9px}article span{display:none}article strong{font-size:21px}header{height:58px}.online{font-size:8px}}
 .tap-ripple{position:absolute;pointer-events:none;width:20px;height:20px;border:1.5px solid #dcfff8;border-radius:50%;opacity:0}
 
+.tank-status {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 16px;
+  padding: 24px;
+  text-align: center;
+  color: #dcf4f0;
+  font-size: 14px;
+  background: radial-gradient(ellipse at 50% 28%, #22444b, #10222c 76%);
+}
+.loading-ring {
+  width: 34px;
+  height: 34px;
+  border: 2px solid #3d6369;
+  border-top-color: var(--mint);
+  border-radius: 50%;
+  animation: tank-loading 1.2s linear infinite;
+}
+.tank-status.failed .loading-ring { display: none; }
+@keyframes tank-loading { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) {
+  .loading-ring { animation: none; }
+}
+
 #lighting{display:block;width:100%;min-height:40px;padding:4px 10px;font-weight:600;font-family:inherit;font-size:16px;color:#d9f5ef;background:#1b303b;border:1px solid #3a5360;border-radius:6px;cursor:pointer}
 #lighting:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
 .viewport.night{background:radial-gradient(ellipse at 42% -15%,#375578,#203954 35%,#13283d 65%,#091726)}

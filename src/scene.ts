@@ -5,7 +5,7 @@ import {onTankTap} from './tankTap'
 import {createOverviewFraming, startObservationSearch, observationDistance} from './observationView'
 import {createSightLines} from './sightLines'
 import {createPortraitRenderer} from './portrait'
-import {setupObservationJournal} from './observationJournal'
+import type {CaptureObservation} from './observationJournal'
 import {createControls} from './controls'
 import {createAquarium} from './aquarium'
 import {createRoom} from './room'
@@ -16,7 +16,7 @@ import {species, type Species} from './species'
 import {createSurfaceDrift} from './surfaceDrift'
 import {createSeaSlug} from './seaSlug'
 
-export function startScene(canvas: HTMLCanvasElement) {
+export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): CaptureObservation {
   const mobile = matchMedia('(pointer: coarse), (max-width: 780px)')
   const renderer = new T.WebGLRenderer({canvas, alpha:true, antialias:true, powerPreference:'low-power'})
   renderer.shadowMap.enabled = true
@@ -36,7 +36,7 @@ export function startScene(canvas: HTMLCanvasElement) {
   const roomBackground = new T.Color()
   const inspectionLight = new T.PointLight(0xffe6b8,0,2.2)
   const tapHint = document.getElementById('tap-hint')!
-  let lightSeconds = 0
+  let lightUntil = 0
   function applyLighting() {
     const value = lighting.value
     const mode = value==='night' || value==='dusk' ? value : 'day'
@@ -66,7 +66,7 @@ export function startScene(canvas: HTMLCanvasElement) {
     roomBackground.setHex(preset.room)
     viewport.classList.toggle('night', mode==='night')
     tapHint.textContent = mode==='night' ? 'タップで照らす・起こす' : 'タップで起こす'
-    lightSeconds = 0
+    lightUntil = 0
     inspectionLight.intensity = 0
   }
   applyLighting()
@@ -324,6 +324,7 @@ export function startScene(canvas: HTMLCanvasElement) {
     else specimenImage.removeAttribute('src')
   }
   function renderView(time:number) {
+    inspectionLight.intensity=2.4*T.MathUtils.clamp((lightUntil-time)/1000,0,1)
     moonReflection.value=lighting.value==='night' ? 1 : 0
     const swimmer=surfaceSwimmer.slug
     water.swimmer.value.copy(swimmer.position)
@@ -331,6 +332,11 @@ export function startScene(canvas: HTMLCanvasElement) {
     updateMarker(time)
     room.updateView(camera)
     renderer.render(scene,camera)
+    if (onFirstFrame && !renderer.getContext().isContextLost()) {
+      document.querySelector('.online')!.textContent='● SYSTEM ONLINE'
+      onFirstFrame()
+      onFirstFrame=undefined
+    }
   }
   function select(index:number){
     selected=specimens[index]
@@ -355,14 +361,6 @@ export function startScene(canvas: HTMLCanvasElement) {
     if (!renderer.getContext().isContextLost()) renderView(performance.now())
   }
   select(0)
-  void setupObservationJournal(canvas,()=>{
-    if (renderer.getContext().isContextLost()) throw new Error('WebGL context lost')
-    renderView(performance.now())
-    return {
-      view:following ? 'specimen' : waterlineView ? 'waterline' : 'overview',
-      specimen:selected.id+' '+selected.info.name,lighting:lighting.selectedOptions[0].text,time:Date.now(),
-    }
-  })
   selector.onchange=()=>select(selector.selectedIndex)
   function zoom(factor:number){
     const offset=camera.position.clone().sub(controls.target)
@@ -409,8 +407,7 @@ export function startScene(canvas: HTMLCanvasElement) {
       if (point) {
         // Aim from the viewer's side so a tap on a rock lights its visible face.
         inspectionLight.position.copy(point).addScaledVector(picker.ray.direction,hit ? -.5 : .5)
-        lightSeconds=5
-        inspectionLight.intensity=2.4
+        lightUntil=performance.now()+5000
       }
     }
     if(hit){
@@ -463,10 +460,6 @@ export function startScene(canvas: HTMLCanvasElement) {
     if(time-previous < (mobile.matches?32:15))return
     const seconds=previous===0?0:Math.min((time-previous)/1000,.1)
     previous=time
-    if (lightSeconds>0) {
-      lightSeconds=Math.max(0,lightSeconds-seconds)
-      inspectionLight.intensity=2.4*Math.min(1,lightSeconds)
-    }
     timeSinceStart+=seconds
     movement.copy(selected.slug.position)
     let groundIndex=0
@@ -506,7 +499,7 @@ export function startScene(canvas: HTMLCanvasElement) {
   document.addEventListener('visibilitychange',visibility)
   const live=viewport.querySelector<HTMLElement>('.hud strong')!
   const online=document.querySelector<HTMLElement>('.online')!
-  const liveLabel=live.textContent, onlineLabel=online.textContent
+  const liveLabel=live.textContent
   canvas.addEventListener('webglcontextlost',()=>{
     visibility()
     marker.hidden=true
@@ -516,11 +509,19 @@ export function startScene(canvas: HTMLCanvasElement) {
   })
   canvas.addEventListener('webglcontextrestored',()=>{
     live.textContent=liveLabel
-    online.textContent=onlineLabel
+    online.textContent='● SYSTEM ONLINE'
     showPortrait()
     visibility()
   })
   visibility()
   lighting.addEventListener('change', applyLighting)
   lighting.disabled = false
+  return ()=>{
+    if (renderer.getContext().isContextLost()) throw new Error('WebGL context lost')
+    renderView(performance.now())
+    return {
+      view:following ? 'specimen' : waterlineView ? 'waterline' : 'overview',
+      specimen:selected.id+' '+selected.info.name,lighting:lighting.selectedOptions[0].text,time:Date.now(),
+    }
+  }
 }
