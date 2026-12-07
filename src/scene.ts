@@ -9,6 +9,8 @@ import {createControls} from './controls'
 import {createAquarium} from './aquarium'
 import {createRoom} from './room'
 import {createWaterLight} from './waterLight'
+import {lightingForHour, lightingPresets} from './lighting'
+import {createSnail} from './snail'
 import {species, type Species} from './species'
 import {createSurfaceDrift} from './surfaceDrift'
 import {createSeaSlug} from './seaSlug'
@@ -31,29 +33,39 @@ export function startScene(canvas: HTMLCanvasElement) {
   const aquarium=createAquarium()
   const roomBackground = new T.Color()
   function applyLighting() {
-    const night = lighting.value === 'night'
-    ambient.color.setHex(night ? 0x9bbdee : 0xe1ffff)
-    ambient.groundColor.setHex(night ? 0x58637c : 0x91a6aa)
-    ambient.intensity = night ? .72 : 1.35
-    light.color.setHex(night ? 0xabcfff : 0xfff4d5)
-    light.intensity = night ? .55 : 1.15
-    waterLight.color.setHex(night ? 0x99cafa : 0xfff2d7)
-    waterLight.intensity = night ? 66 : 148
-    fog.color.setHex(night ? 0x193552 : 0x3d858a)
-    fog.density = night ? .036 : .024
-    room.setNight(night)
-    aquarium.waterSurface.material.uniforms.tint.value.setHex(night ? 0x67899c : 0xbce3de)
-    roomBackground.setHex(night ? 0x354454 : 0xbcb5a6)
-    viewport.classList.toggle('night', night)
+    const value = lighting.value
+    const mode = value==='night' || value==='dusk' ? value : 'day'
+    const preset = lightingPresets[mode]
+    ambient.color.setHex(preset.sky)
+    ambient.groundColor.setHex(preset.ground)
+    ambient.intensity = preset.ambient
+    light.color.setHex(preset.sun)
+    light.intensity = preset.sunIntensity
+    waterLight.color.setHex(preset.waterLight)
+    waterLight.intensity = preset.waterIntensity
+    if (mode==='dusk') {
+      light.position.set(-6,3,-5.6)
+      waterLight.position.set(-5.4,3.5,-5.6)
+    } else {
+      light.position.set(-3,8,4)
+      waterLight.position.set(-2.4,8.2,-2.1)
+    }
+    fog.color.setHex(preset.fog)
+    fog.density = preset.density
+    room.setLighting(mode)
+    aquarium.waterSurface.material.uniforms.tint.value.setHex(preset.water)
+    roomBackground.setHex(preset.room)
+    viewport.classList.toggle('night', mode==='night')
   }
   applyLighting()
-  light.position.set(-3,8,4)
   scene.add(ambient,light,waterLight,waterLight.target)
   const {tank,particles}=aquarium
   for (const surface of aquarium.surfaces) surface.receiveShadow = true
   for (const rock of [aquarium.centerRock,aquarium.leftRock,aquarium.rightRock]) rock.castShadow = true
   for (const clump of aquarium.seaweed.group.children) clump.castShadow = clump.receiveShadow = true
   const heightAt=createGroundHeight(aquarium.surfaces)
+  const snail=createSnail(heightAt)
+  tank.add(snail.group)
   const selector=document.querySelector<HTMLSelectElement>('#specimen-select')!
   const selectionCaption=document.getElementById('selection-caption')!
   const compactLayout=matchMedia('(max-width: 780px), (orientation: landscape) and (max-width: 1024px) and (max-height: 520px)')
@@ -66,6 +78,9 @@ export function startScene(canvas: HTMLCanvasElement) {
   compactLayout.addEventListener('change',placeObservationControls)
   const specimenImage=document.querySelector<HTMLImageElement>('#specimen')!
   const takePortrait = createPortraitRenderer(renderer,[ambient,light,waterLight])
+  // Keep the specimen portraits in daylight while the tank follows local time at startup.
+  lighting.value = lightingForHour(new Date().getHours())
+  applyLighting()
   const residents: Species[]=['blue','blue','blue','dancer','leaf','dragon','anna','exoptata','verconis']
   const count=residents.length
   const start=Math.random()
@@ -119,7 +134,7 @@ export function startScene(canvas: HTMLCanvasElement) {
   applyQuality()
   mobile.addEventListener('change',applyQuality)
   const overview=createOverviewFraming(tank)
-  const sightLines=createSightLines([...aquarium.surfaces,...aquarium.seaweed.group.children],roots)
+  const sightLines=createSightLines([...aquarium.surfaces,...aquarium.seaweed.group.children,snail.group],roots)
   let search:ReturnType<typeof startObservationSearch>|undefined
   let turnTo:T.Vector3|undefined
   let autoView=false, checkViewIn=0, zoomRatio=1
@@ -336,7 +351,7 @@ export function startScene(canvas: HTMLCanvasElement) {
     }
   }
   document.getElementById('wake')!.onclick=wakeSelected
-  const pickables = [...roots,...aquarium.surfaces,aquarium.seaweed.group]
+  const pickables = [...roots,...aquarium.surfaces,aquarium.seaweed.group,snail.group]
   onTankTap(canvas,(x,y)=>{
     const rect=canvas.getBoundingClientRect()
     picker.setFromCamera(new T.Vector2((x-rect.left)/rect.width*2-1,1-(y-rect.top)/rect.height*2),camera)
@@ -415,6 +430,7 @@ export function startScene(canvas: HTMLCanvasElement) {
       if (autoView && !interacting) followView(seconds)
     }
     if (!reduced.matches) {
+      snail.advance(seconds)
       aquarium.seaweed.advance(seconds)
       aquarium.waterSurface.material.uniforms.phase.value+=seconds*.54
       particles.position.y=.065*Math.sin(time*.0005)

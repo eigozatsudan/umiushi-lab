@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {lightingPresets, type LightingMode} from './lighting'
 
 function canvasMap(width: number, height: number, paint: (ctx: CanvasRenderingContext2D) => void) {
   const canvas = document.createElement('canvas')
@@ -29,15 +30,27 @@ function woodGrain() {
   })
 }
 
-function windowView(night: boolean) {
+function windowView(mode: LightingMode) {
+  const {horizon,hills} = lightingPresets[mode]
   return canvasMap(512,256,ctx => {
     const sky = ctx.createLinearGradient(0,0,0,256)
-    sky.addColorStop(0,night ? '#293b5c' : '#a9d1e2')
-    sky.addColorStop(1,night ? '#67738b' : '#f6e5bc')
+    sky.addColorStop(0,horizon[0])
+    sky.addColorStop(1,horizon[1])
     ctx.fillStyle = sky
     ctx.fillRect(0,0,512,256)
+    if (mode==='dusk') {
+      const glow = ctx.createRadialGradient(182,157,10,182,157,92)
+      glow.addColorStop(0,'#ffde9e')
+      glow.addColorStop(1,'rgba(255,184,134,0)')
+      ctx.fillStyle = glow
+      ctx.fillRect(90,65,184,184)
+      ctx.fillStyle = '#fff1bf'
+      ctx.beginPath()
+      ctx.arc(182,157,12,0,2*Math.PI)
+      ctx.fill()
+    }
     for (let layer=0; layer<2; layer++) {
-      ctx.fillStyle = night ? ['#404f64','#2a3848'][layer] : ['#a4b6ae','#718f84'][layer]
+      ctx.fillStyle = hills[layer]
       ctx.beginPath()
       ctx.moveTo(0,256)
       for (let x=0; x<=512; x+=3) {
@@ -133,8 +146,8 @@ export function createRoom() {
   const left = wall(-12,2,Math.PI/2,20)
   const right = wall(12,2,-Math.PI/2,20)
 
-  const dayView = windowView(false), nightView = windowView(true)
-  const pane = new T.MeshBasicMaterial({map:dayView,fog:false})
+  const views = {day:windowView('day'),dusk:windowView('dusk'),night:windowView('night')}
+  const pane = new T.MeshBasicMaterial({map:views.day,fog:false})
   const glass = new T.Mesh(new T.PlaneGeometry(6.8,5.0),pane)
   glass.position.set(-6,1.50,.09)
   back.add(glass)
@@ -205,13 +218,14 @@ export function createRoom() {
       panel.visible = offset.subVectors(camera.position,panel.position).dot(inward)>1.65
     }
   }
-  function setNight(night:boolean) {
-    pane.map = night ? nightView : dayView
-    shade.emissiveIntensity = night ? .16 : .06
-    roomLight.color.setHex(night ? 0xffb477 : 0xffedcd)
-    roomLight.intensity = night ? 2.8 : 25
-    if (night) roomLight.position.set(5.9,.60,-6.85)
+  function setLighting(mode:LightingMode) {
+    const preset = lightingPresets[mode]
+    pane.map = views[mode]
+    shade.emissiveIntensity = preset.shade
+    roomLight.color.setHex(preset.lamp)
+    roomLight.intensity = preset.lampIntensity
+    if (mode==='night') roomLight.position.set(5.9,.60,-6.85)
     else roomLight.position.set(-6,3.2,-5.6)
   }
-  return {group,updateView,setNight}
+  return {group,updateView,setLighting}
 }
