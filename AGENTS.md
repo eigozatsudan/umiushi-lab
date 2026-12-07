@@ -8,7 +8,7 @@ The visual assets are procedural. Edit `src/aquarium.ts` for tank geometry, `src
 
 ## Development Commands
 
-Use Node.js 22.18 or later to run the TypeScript-backed tests directly. Run commands from the repository root.
+Use the Node.js version in `.nvmrc` to run the TypeScript-backed tests directly. Run commands from the repository root.
 
 - `npm ci` installs the versions recorded in `package-lock.json`.
 - `npm run dev` starts Vite at `http://localhost:5173` with live updates.

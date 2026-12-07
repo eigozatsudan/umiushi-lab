@@ -1,4 +1,4 @@
-FROM node:22-alpine AS dev
+FROM node:26.14.0-alpine AS dev
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci
