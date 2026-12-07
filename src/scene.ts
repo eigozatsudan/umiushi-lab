@@ -5,6 +5,7 @@ import {onTankTap} from './tankTap'
 import {createOverviewFraming, startObservationSearch, observationDistance} from './observationView'
 import {createSightLines} from './sightLines'
 import {createPortraitRenderer} from './portrait'
+import {setupObservationJournal} from './observationJournal'
 import {createControls} from './controls'
 import {createAquarium} from './aquarium'
 import {createRoom} from './room'
@@ -32,6 +33,10 @@ export function startScene(canvas: HTMLCanvasElement) {
   const room = createRoom()
   const aquarium=createAquarium()
   const roomBackground = new T.Color()
+  const inspectionLight = new T.PointLight(0xffe6b8,0,2.2)
+  const tankControls = document.getElementById('tank-controls')!
+  const dayHint = tankControls.textContent
+  let lightSeconds = 0
   function applyLighting() {
     const value = lighting.value
     const mode = value==='night' || value==='dusk' ? value : 'day'
@@ -56,9 +61,12 @@ export function startScene(canvas: HTMLCanvasElement) {
     aquarium.waterSurface.material.uniforms.tint.value.setHex(preset.water)
     roomBackground.setHex(preset.room)
     viewport.classList.toggle('night', mode==='night')
+    tankControls.textContent = mode==='night' ? 'タップで照らす・起こす · ドラッグ・矢印キーで回転' : dayHint
+    lightSeconds = 0
+    inspectionLight.intensity = 0
   }
   applyLighting()
-  scene.add(ambient,light,waterLight,waterLight.target)
+  scene.add(ambient,light,waterLight,waterLight.target,inspectionLight)
   const {tank,particles}=aquarium
   for (const surface of aquarium.surfaces) surface.receiveShadow = true
   for (const rock of [aquarium.centerRock,aquarium.leftRock,aquarium.rightRock]) rock.castShadow = true
@@ -121,6 +129,9 @@ export function startScene(canvas: HTMLCanvasElement) {
   const camera=new T.PerspectiveCamera(35,1,.1,80)
   camera.position.set(3.4,4.1,9.4)
   const controls=createControls(camera,canvas)
+  const defaultPolarLimit=controls.maxPolarAngle
+  const waterlineButton=document.querySelector<HTMLButtonElement>('#waterline')!
+  let waterlineView=false
   function applyQuality() {
     renderer.setPixelRatio(Math.min(devicePixelRatio,mobile.matches ? 1.5 : 2))
     particles.material.uniforms.pixelRatio.value=renderer.getPixelRatio()
@@ -189,6 +200,7 @@ export function startScene(canvas: HTMLCanvasElement) {
   }
   function framingDistance() {
     if (following) return specimenDistance(camera.position.clone().sub(controls.target).normalize())
+    if (waterlineView) return Math.max(6,3.6/(Math.tan(T.MathUtils.degToRad(camera.fov/2))*camera.aspect))
     return overview.distance(camera.fov,camera.aspect)
   }
   function stopOrbit() {
@@ -196,18 +208,27 @@ export function startScene(canvas: HTMLCanvasElement) {
     controls.update()
     controls.enableDamping=true
   }
-  function reset(){
+  function setWaterline(active:boolean) {
+    waterlineView=active
+    waterlineButton.setAttribute('aria-pressed',String(active))
+    controls.maxPolarAngle=active ? Math.PI*.56 : defaultPolarLimit
+  }
+  function reset(atWaterline=false){
     stopOrbit()
     following=false
     search=undefined
     turnTo=undefined
     autoView=false
+    setWaterline(atWaterline)
     controls.minDistance=2.2
-    controls.target.copy(overview.target)
+    if (atWaterline) controls.target.set(0,aquarium.waterSurface.position.y-.43,0)
+    else controls.target.copy(overview.target)
     const distance=framingDistance()
-    camera.position.copy(controls.target).addScaledVector(overview.direction,distance)
+    camera.position.copy(controls.target)
+    if (atWaterline) camera.position.add(new T.Vector3(0,-.43,distance))
+    else camera.position.addScaledVector(overview.direction,distance)
     controls.update()
-    viewName.textContent='PERSPECTIVE'
+    viewName.textContent=atWaterline ? '水面ビュー' : 'PERSPECTIVE'
   }
   function resize(){
     const {width,height}=canvas.getBoundingClientRect()
@@ -230,7 +251,8 @@ export function startScene(canvas: HTMLCanvasElement) {
   resize()
   reset()
   new ResizeObserver(()=>{resize()}).observe(canvas.parentElement!)
-  document.getElementById('reset')!.onclick=reset
+  document.getElementById('reset')!.onclick=()=>reset()
+  waterlineButton.onclick=()=>reset(!waterlineView)
   function startSearch(center:T.Vector3,from:T.Vector3,allowHidden:number) {
     const samples=selected.viewSamples()
     return startObservationSearch(center.clone(),specimenDistance,from.clone(),samples,
@@ -257,6 +279,7 @@ export function startScene(canvas: HTMLCanvasElement) {
   })
   function focus(){
     stopOrbit()
+    setWaterline(false)
     following=true
     zoomRatio=1
     controls.minDistance=1.1
@@ -316,6 +339,11 @@ export function startScene(canvas: HTMLCanvasElement) {
     if (!renderer.getContext().isContextLost()) renderView(performance.now())
   }
   select(0)
+  void setupObservationJournal(canvas,()=>{
+    if (renderer.getContext().isContextLost()) throw new Error('WebGL context lost')
+    renderView(performance.now())
+    return {specimen:selected.id+' '+selected.info.name,lighting:lighting.selectedOptions[0].text,time:Date.now()}
+  })
   selector.onchange=()=>select(selector.selectedIndex)
   function zoom(factor:number){
     const offset=camera.position.clone().sub(controls.target)
@@ -352,10 +380,20 @@ export function startScene(canvas: HTMLCanvasElement) {
   }
   document.getElementById('wake')!.onclick=wakeSelected
   const pickables = [...roots,...aquarium.surfaces,aquarium.seaweed.group,snail.group]
+  const waterBounds = new T.Box3(new T.Vector3(-4.49,0,-2.74),new T.Vector3(4.49,aquarium.waterSurface.position.y,2.74))
   onTankTap(canvas,(x,y)=>{
     const rect=canvas.getBoundingClientRect()
     picker.setFromCamera(new T.Vector2((x-rect.left)/rect.width*2-1,1-(y-rect.top)/rect.height*2),camera)
     const hit=picker.intersectObjects(pickables,true)[0]
+    if (lighting.value==='night') {
+      const point=hit?.point ?? picker.ray.intersectBox(waterBounds,new T.Vector3())
+      if (point) {
+        // Aim from the viewer's side so a tap on a rock lights its visible face.
+        inspectionLight.position.copy(point).addScaledVector(picker.ray.direction,hit ? -.5 : .5)
+        lightSeconds=5
+        inspectionLight.intensity=2.4
+      }
+    }
     if(hit){
       let root:T.Object3D|null=hit.object
       while(root && root.parent!==scene) root=root.parent
@@ -406,6 +444,10 @@ export function startScene(canvas: HTMLCanvasElement) {
     if(time-previous < (mobile.matches?32:15))return
     const seconds=previous===0?0:Math.min((time-previous)/1000,.1)
     previous=time
+    if (lightSeconds>0) {
+      lightSeconds=Math.max(0,lightSeconds-seconds)
+      inspectionLight.intensity=2.4*Math.min(1,lightSeconds)
+    }
     timeSinceStart+=seconds
     movement.copy(selected.slug.position)
     let groundIndex=0

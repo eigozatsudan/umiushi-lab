@@ -86,3 +86,15 @@
   #wake-status:not(:empty) { margin: 0; }
   .viewer .actions { grid-column: 2; grid-row: 3; flex-wrap: wrap; gap: 4px; height: auto; padding: 5px 10px; }
 }
+
+.view-tools { display:flex; gap:6px; }
+.view-tools button { padding:6px 10px; font:inherit; font-size:12px; }
+.view-tools [aria-pressed="true"], #capture { color:var(--mint); border-color:#315c5d; background:#173338; }
+#capture:disabled { opacity:.5; cursor:default; }
+#journal-status { color:#a8bdc5; font-size:13px; }
+#journal-status:empty { margin:0; }
+#observation-cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,265px),1fr)); gap:14px; }
+.journal figure { margin:0; overflow:hidden; background:#131f29; border:1px solid var(--border); border-radius:10px; }
+.journal img { display:block; width:100%; aspect-ratio:2 / 1; object-fit:contain; background:#101a23; }
+.journal figcaption { display:grid; gap:5px; padding:10px 14px; font-size:14px; }
+.journal figcaption span { font-size:12px; color:#a8bdc5; }

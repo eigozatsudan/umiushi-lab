@@ -4,10 +4,15 @@
 <body>
 <header><div class="brand"><span class="logo">≋</span> Umiushi <em>Lab</em></div><span class="divider"></span><span class="subbrand">海洋生物観察システム</span><span class="online" role="status">● SYSTEM ONLINE</span></header>
 <main><div class="eyebrow"><b></b> AQUARIUM MONITOR</div><h1>水槽観察室</h1>
-<div class="layout"><section class="viewer panel"><div class="bar"><span><i></i> ライブビュー</span><small>CAM — 01</small></div>
+<div class="layout"><section class="viewer panel"><div class="bar"><span><i></i> ライブビュー</span><div class="view-tools"><button id="waterline" aria-pressed="false">水面から見る</button><button id="capture" disabled>撮影する</button></div></div>
 <div class="viewport" id="viewport"><canvas id="tank" tabindex="0" aria-label="観察水槽" aria-describedby="tank-controls"></canvas><span id="specimen-marker" hidden aria-hidden="true"></span><div class="hud"><strong>● LIVE</strong><span>TANK_01</span></div><div class="corner tl"></div><div class="corner br"></div><div class="scale">X ── Y</div><span id="viewname">PERSPECTIVE</span></div>
 <div class="actions"><span id="tank-controls" class="hint">タップで起こす · ドラッグ・矢印キーで回転</span><div><button id="zoomout" aria-label="縮小">−</button><button id="zoomin" aria-label="拡大">＋</button><button id="reset" title="視点をリセット" aria-label="視点をリセット">↺</button></div></div>
 <div class="observation-controls"><div class="id"><label for="specimen-select">観察個体</label> <span class="specimen-picker"><select id="specimen-select" disabled></select><span id="selection-caption" aria-hidden="true"></span></span></div><div class="spec-actions"><button id="focus">個体を観察</button><button id="wake">個体を起こす</button></div><p id="wake-status" role="status"></p></div></section>
 <aside class="panel"><div class="bar"><span><b class="mark">⌾</b> 個体情報</span><small>SPECIMEN</small></div><div class="spec"><div class="plate"><img id="specimen" alt="アオウミウシの模型"></div><h2>アオウミウシ</h2><p class="latin">Hypselodoris festiva</p><dl><div><dt>体色</dt><dd><b class="swatch"></b> <span id="body-color">青・黄</span></dd></div><div><dt>個体数</dt><dd><b id="population-count">—</b> <small>匹</small></dd></div><div><dt>観察水槽</dt><dd>TANK_01</dd></div></dl></div></aside></div>
 <section class="environment"><div class="envheading"><b></b><h2>水槽環境</h2><small>ENVIRONMENT</small></div><div class="envgrid"><article><label>水温</label><strong>24.0 <small>°C</small></strong><span>∿</span></article><article><label>塩分濃度</label><strong>34.0 <small>‰</small></strong><span>◈</span></article><article><label for="lighting">照明</label><select id="lighting" disabled><option value="day">昼</option><option value="dusk">夕暮れ</option><option value="night">夜</option></select></article></div></section>
+<section class="journal" aria-labelledby="journal-title">
+  <div class="envheading"><b></b><h2 id="journal-title">観察スケッチ</h2></div>
+  <p id="journal-status" role="status">「撮影する」で、今の水槽を観察カードに残せます。</p>
+  <div id="observation-cards"></div>
+</section>
 <footer><i></i> UMIUSHI LAB <span>PROTOTYPE　/　v0.1</span></footer></main><script type="module" src="/src/main.ts"></script></body></html>
