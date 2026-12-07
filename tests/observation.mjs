@@ -20,7 +20,7 @@ for (const distance of [3.6,12,24]) {
   const original=swimmerTarget.clone().addScaledVector(bearing,distance)
   waterlineCamera.position.copy(original)
   waterlineCamera.lookAt(swimmerTarget)
-  keepWaterlineCameraAboveBase(waterlineCamera,swimmerTarget)
+  keepWaterlineCameraAboveBase(waterlineCamera,swimmerTarget,()=>0)
   const offset=waterlineCamera.position.clone().sub(swimmerTarget)
   assert(waterlineCamera.position.y>=waterlineCamera.near)
   assert(Math.abs(offset.length()-distance)<1e-9)
@@ -28,6 +28,19 @@ for (const distance of [3.6,12,24]) {
   assert(waterlineCamera.getWorldDirection(new Vector3()).dot(offset.normalize())<-.999999)
   if (original.y>=waterlineCamera.near) assert(waterlineCamera.position.equals(original))
 }
+const heightAt=createGroundHeight(aquarium.surfaces)
+// Looking back across the tank at a dipping swimmer can put the eye inside the right rock.
+swimmerTarget.set(-2.37,2.24,.43)
+waterlineCamera.position.set(2.63,.17,-1.09)
+const originalOffset=waterlineCamera.position.clone().sub(swimmerTarget)
+assert(waterlineCamera.position.y<heightAt(waterlineCamera.position.x,waterlineCamera.position.z))
+keepWaterlineCameraAboveBase(waterlineCamera,swimmerTarget,heightAt)
+const eyePosition=waterlineCamera.position
+assert(eyePosition.y>=heightAt(eyePosition.x,eyePosition.z)+waterlineCamera.near)
+const raisedOffset=eyePosition.clone().sub(swimmerTarget)
+assert(Math.abs(raisedOffset.length()-originalOffset.length())<1e-9)
+assert(Math.abs(Math.atan2(raisedOffset.x,raisedOffset.z)-Math.atan2(originalOffset.x,originalOffset.z))<1e-9)
+
 const {min,max}=new Box3().setFromObject(aquarium.tank)
 for (const aspect of [.8,1.1,496/330,2.1,3.5]) {
   const camera=new PerspectiveCamera(35,aspect,.1,80)
@@ -52,7 +65,7 @@ function observationDirection(target,fit,preferred,samples,blocked=prepareSightL
 const model=createSeaSlug()
 createCrawl(model.slug,aquarium,.564,10,false,.45).advance(0)
 model.poseBody(0,.08)
-model.settleOnGround(createGroundHeight(aquarium.surfaces))
+model.settleOnGround(heightAt)
 const samples=model.viewSamples()
 const target=model.slug.position.clone()
 target.y+=.14
@@ -66,7 +79,6 @@ for (const sample of samples) {
 }
 
 // Rock-edge poses and the inverted surface swimmer must fit, including every appendage.
-const heightAt=createGroundHeight(aquarium.surfaces)
 for (const kind of ['verconis','dragon','leaf','dancer']) {
   const specimen=createSeaSlug(0,kind)
   if (kind==='dragon') createSurfaceDrift(specimen.slug,.37).advance(0,false)

@@ -153,7 +153,7 @@ export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): C
   const waterlineButton=document.querySelector<HTMLButtonElement>('#waterline')!
   let waterlineView=false
   controls.addEventListener('change',()=>{
-    if (waterlineView) keepWaterlineCameraAboveBase(camera,controls.target)
+    if (waterlineView) keepWaterlineCameraAboveBase(camera,controls.target,heightAt)
   })
   function applyQuality() {
     renderer.setPixelRatio(Math.min(devicePixelRatio,mobile.matches ? 1.5 : 2))
@@ -299,6 +299,8 @@ export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): C
     turnTo=undefined
   })
   controls.addEventListener('end',()=>{
+    // Releasing a disabled pan (right click) also emits an end event.
+    if (!interacting) return
     interacting=false
     // A tap can refocus on a different animal before OrbitControls ends the gesture.
     if (!following || !autoView || gestureSpecimen!==selected) return

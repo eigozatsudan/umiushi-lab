@@ -1,13 +1,23 @@
 import * as T from 'three'
 
-export function keepWaterlineCameraAboveBase(camera:T.PerspectiveCamera, target:T.Vector3) {
-  if (camera.position.y>=camera.near) return
-  // Raise the eye along its orbit so zoom distance and horizontal bearing stay intact.
+export function keepWaterlineCameraAboveBase(camera:T.PerspectiveCamera, target:T.Vector3,
+  heightAt:(x:number,z:number)=>number) {
+  const eye=camera.position
+  const clearsGround=()=>eye.y>=Math.max(0,heightAt(eye.x,eye.z))+camera.near
+  if (clearsGround()) return
+  // The swimmer is above the rocks. A level orbit is safe; find the lowest
+  // clear angle on the way back down, sampling the terrain at each new X/Z.
   const offset=camera.position.clone().sub(target)
   const orbit=new T.Spherical().setFromVector3(offset)
-  orbit.phi=Math.acos((camera.near-target.y)/orbit.radius)
-  camera.position.copy(target).add(offset.setFromSpherical(orbit))
-  camera.position.y=camera.near
+  let clear=Math.PI/2, blocked=orbit.phi
+  for (let i=0;i<20;i++) {
+    orbit.phi=(clear+blocked)/2
+    eye.copy(target).add(offset.setFromSpherical(orbit))
+    if (clearsGround()) clear=orbit.phi
+    else blocked=orbit.phi
+  }
+  orbit.phi=clear
+  eye.copy(target).add(offset.setFromSpherical(orbit))
   camera.lookAt(target)
 }
 

@@ -113,7 +113,10 @@ drift.advance(0,false)
 assert(dragon.slug.position.equals(prior))
 drift.advance(.25,true)
 const reducedHeight = dragon.slug.position.y
+assert.equal(reducedHeight,prior.y)
 drift.advance(8,true)
+assert.equal(dragon.slug.position.y,reducedHeight)
+drift.advance(0,false)
 assert.equal(dragon.slug.position.y,reducedHeight)
 console.log('Drift, repeated dips and resurfacing, reduced motion and tap response verified')
 

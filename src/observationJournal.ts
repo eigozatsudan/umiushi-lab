@@ -49,7 +49,6 @@ export async function setupObservationJournal(canvas:HTMLCanvasElement, capture?
     const title = card.view==='specimen' ? card.specimen : card.view==='waterline' ? '水面の観察' : '水槽の観察'
     const figure = document.createElement('figure')
     const image = new Image()
-    image.src = URL.createObjectURL(card.image)
     image.alt = title+'の写真'
     image.loading = 'lazy'
     const caption = document.createElement('figcaption')
@@ -67,6 +66,14 @@ export async function setupObservationJournal(canvas:HTMLCanvasElement, capture?
     time.textContent = formatter.format(card.time)
     details.append(time,' · '+card.lighting)
     caption.append(details)
+    image.addEventListener('error',()=>{
+      URL.revokeObjectURL(image.src)
+      image.remove()
+      const notice=document.createElement('span')
+      notice.textContent='写真を読み込めませんでした。'
+      caption.append(notice)
+    },{once:true})
+    image.src = URL.createObjectURL(card.image)
     figure.append(image,caption)
     figure.dataset.time = String(card.time)
     let next = gallery.firstElementChild

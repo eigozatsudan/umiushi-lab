@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict'
+import {onTankTap} from '../src/tankTap.ts'
+
+const canvas=new EventTarget()
+canvas.getBoundingClientRect=()=>({left:10,right:110,top:20,bottom:100})
+const taps=[]
+onTankTap(canvas,(x,y)=>taps.push([x,y]))
+
+function pointer(type,x,button,buttons) {
+  canvas.dispatchEvent(Object.assign(new Event(type),{
+    pointerId:1,isPrimary:true,clientX:x,clientY:50,button,buttons,
+  }))
+}
+
+// A release within tap tolerance can still be outside the captured canvas.
+pointer('pointerdown',11,0,1)
+pointer('pointerup',9,0,0)
+
+// Additional mouse buttons generate pointermove while the first is held.
+pointer('pointerdown',40,0,1)
+pointer('pointermove',40,2,3)
+pointer('pointermove',40,2,1)
+pointer('pointerup',40,0,0)
+
+// A fresh tap just inside the edge still works.
+pointer('pointerdown',11,0,1)
+pointer('pointerup',10,0,0)
+assert.deepEqual(taps,[[10,50]])
