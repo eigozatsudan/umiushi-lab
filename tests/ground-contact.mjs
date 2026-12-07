@@ -133,3 +133,44 @@ for (let tick=0;tick<=720;tick++) {
   highest=Math.max(highest,resting.slug.position.y)
 }
 assert(highest-lowest<.005,'Idle breathing moved the planted foot across the cliff edge')
+
+// A single point of contact still allows the whole middle of the foot to arch above a ledge.
+const anna=createSeaSlug(6,'anna')
+const mantle=anna.slug.children[0]
+const foot=[]
+const uv=mantle.geometry.getAttribute('uv')
+for (let i=0; i<uv.count; i++) {
+  if (uv.getX(i)>=.25 && uv.getX(i)<=.75 && uv.getY(i)===.5) foot.push(i)
+}
+assert(foot.length>10)
+for (let step=0; step<240; step++) {
+  createCrawl(anna.slug,aquarium,step/240,20,false,.45).advance(0)
+  anna.poseBody(0,.08)
+  anna.settleOnGround(heightAt)
+  anna.slug.updateMatrixWorld()
+  const gaps=foot.map(i=>{
+    mantle.getVertexPosition(i,vertex).applyMatrix4(mantle.matrixWorld)
+    return vertex.y-originalHeight(vertex.x,vertex.z)
+  })
+  gaps.sort((a,b)=>a-b)
+  assert(gaps[0]>=0,'The middle of the foot penetrates the terrain')
+  assert(gaps[Math.floor(gaps.length/2)]<.12,'Half the central foot floats above the terrain at '+step+'/240')
+}
+
+// When the right flank reaches this ledge, the left rim still lies over flat sand.
+createCrawl(slug,aquarium,251/480,20,false,.45).advance(0)
+poseBody(0,.08)
+settleOnGround(heightAt)
+slug.updateMatrixWorld()
+const rim=[]
+const bodyUV=body.geometry.getAttribute('uv')
+for (let i=0; i<bodyUV.count; i++) {
+  if (bodyUV.getY(i)!==.25 || bodyUV.getX(i)<.58 || bodyUV.getX(i)>.76) continue
+  rim.push(body.getVertexPosition(i,new Vector3()).applyMatrix4(body.matrixWorld))
+}
+assert(rim.length>=4)
+for (let i=1; i<rim.length-1; i++) {
+  const [a,b,c]=rim.slice(i-1,i+2)
+  const changeInRise=(c.y-b.y)-(b.y-a.y)
+  assert(Math.abs(changeInRise)<Math.hypot(b.x-a.x,b.z-a.z),'Rock contact kinks the opposite mantle rim')
+}

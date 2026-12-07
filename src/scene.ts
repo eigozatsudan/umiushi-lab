@@ -92,6 +92,8 @@ export function startScene(canvas: HTMLCanvasElement) {
     selector.add(new Option(id+'　'+info.name,String(index)))
     return {...model, crawl, drift, phase, photo: '', id, info, kind}
   })
+  const surfaceSwimmer=specimens.find(specimen=>specimen.drift)!
+  const water=aquarium.waterSurface.material.uniforms
   const crawlers=specimens.flatMap(({crawl})=>crawl ? [crawl] : [])
   const roots=specimens.map(specimen=>specimen.slug)
   scene.add(tank,...roots,room.group)
@@ -136,6 +138,40 @@ export function startScene(canvas: HTMLCanvasElement) {
     return T.MathUtils.clamp(fitDistance(from)*zoomRatio,controls.minDistance,controls.maxDistance)
   }
   const viewName=document.getElementById('viewname')!
+  const marker=document.getElementById('specimen-marker')!
+  const markerBounds=new T.Box2(), screenPoint=new T.Vector2()
+  let markerUntil=0
+  function indicateSelection() {
+    marker.textContent=selected.id
+    markerUntil=performance.now()+2400
+  }
+  function updateMarker(time:number) {
+    if (!markerUntil) return
+    if (following || time>=markerUntil) {
+      marker.hidden=true
+      markerUntil=0
+      return
+    }
+    markerBounds.makeEmpty()
+    camera.updateMatrixWorld()
+    const width=canvas.clientWidth, height=canvas.clientHeight
+    for (const point of selected.viewSamples()) {
+      point.project(camera)
+      if (Math.abs(point.z)<=1) markerBounds.expandByPoint(screenPoint.set((1+point.x)*width/2,(1-point.y)*height/2))
+    }
+    const {min,max}=markerBounds
+    marker.hidden=min.x>width || min.y>height || max.x<0 || max.y<0
+    if (marker.hidden) return
+    const anchorX=(Math.max(0,min.x)+Math.min(width,max.x))/2
+    const labelWidth=marker.offsetWidth, labelHeight=marker.offsetHeight
+    const left=T.MathUtils.clamp(anchorX-labelWidth/2,2,width-labelWidth-2)
+    const below=min.y-labelHeight-6<2
+    const top=below ? max.y+6 : min.y-labelHeight-6
+    marker.classList.toggle('below',below)
+    marker.style.left=left+'px'
+    marker.style.top=T.MathUtils.clamp(top,2,height-labelHeight-2)+'px'
+    marker.style.setProperty('--pointer-x',T.MathUtils.clamp(anchorX-left,1,labelWidth-3)+'px')
+  }
   function framingDistance() {
     if (following) return specimenDistance(camera.position.clone().sub(controls.target).normalize())
     return overview.distance(camera.fov,camera.aspect)
@@ -238,6 +274,14 @@ export function startScene(canvas: HTMLCanvasElement) {
     if (selected.photo) specimenImage.src=selected.photo
     else specimenImage.removeAttribute('src')
   }
+  function renderView(time:number) {
+    const swimmer=surfaceSwimmer.slug
+    water.swimmer.value.copy(swimmer.position)
+    water.heading.value.set(Math.cos(swimmer.rotation.y),-Math.sin(swimmer.rotation.y))
+    updateMarker(time)
+    room.updateView(camera)
+    renderer.render(scene,camera)
+  }
   function select(index:number){
     selected=specimens[index]
     selector.selectedIndex=index
@@ -252,6 +296,9 @@ export function startScene(canvas: HTMLCanvasElement) {
     document.querySelector<HTMLElement>('.swatch')!.style.background=
       `linear-gradient(90deg,${first} 55%,${second} 55%)`
     if(following) focus()
+    else indicateSelection()
+    // Present the live view in the same turn as the offscreen portrait.
+    if (!renderer.getContext().isContextLost()) renderView(performance.now())
   }
   select(0)
   selector.onchange=()=>select(selector.selectedIndex)
@@ -373,8 +420,7 @@ export function startScene(canvas: HTMLCanvasElement) {
       particles.position.y=.065*Math.sin(time*.0005)
     }
     controls.update()
-    room.updateView(camera)
-    renderer.render(scene,camera)
+    renderView(time)
   }
   function visibility(){
     previous=0
@@ -386,6 +432,8 @@ export function startScene(canvas: HTMLCanvasElement) {
   const liveLabel=live.textContent, onlineLabel=online.textContent
   canvas.addEventListener('webglcontextlost',()=>{
     visibility()
+    marker.hidden=true
+    markerUntil=0
     live.textContent='描画を一時停止'
     online.textContent='RENDERER OFFLINE'
   })

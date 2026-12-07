@@ -105,12 +105,12 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
   }))
   slug.add(body)
   const appendages: T.Group[] = []
-  const supports = new Map<T.Group,{ring:number, points:T.Vector3[]}>()
+  const supports = new Map<T.Group,{ring:number, anchorZ:number, points:T.Vector3[]}>()
   function supportAppendage(joint:T.Group, mesh:T.Mesh) {
     const vertices = mesh.geometry.getAttribute('position')
     const points = Array.from({length:vertices.count}, (_,i) =>
       new T.Vector3().fromBufferAttribute(vertices,i).applyQuaternion(mesh.quaternion))
-    supports.set(joint,{ring:(joint.position.x/2.6+.5)*rings,points})
+    supports.set(joint,{ring:(joint.position.x/2.6+.5)*rings,anchorZ:joint.position.z,points})
   }
   const fans = new Map<T.Group, {side: number, mesh: T.Mesh}>()
   function mount(x:number, y:number, z:number) {
@@ -199,7 +199,7 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
       }
     })
   }
-  // Shift whole cross-sections together so the mantle keeps its thickness.
+  // Fit a lateral slope to each section while preserving its vertical thickness.
   const rest = position.clone()
   // Enclose both signs of the two blended morphs, including poses between targets.
   const [poseA,poseB] = geometry.morphAttributes.position!
@@ -212,6 +212,17 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
   }
   geometry.boundingSphere = new T.Sphere(new T.Vector3(),poseRadius)
   const lifts = new Float32Array(rings+1)
+  const slopes = new Float32Array(rings+1)
+  // Spread a change in cross-slope over the same body length at either mesh resolution.
+  const slopeBlend = 1-Math.exp(-(2.6/rings)/.13)
+  const lateralOffset = new Float32Array(rest.count)
+  for (let i=0; i<rest.count; i++) {
+    const first = i-i%(slices+1)
+    lateralOffset[i]=rest.getZ(i)-rest.getZ(first)
+  }
+  function sectionShift(ring:number,z:number) {
+    return lifts[ring]+slopes[ring]*(z-rest.getZ(ring*(slices+1)))
+  }
   geometry.attributes.position = new T.Float32BufferAttribute(position.array,3).setUsage(T.DynamicDrawUsage)
   const grounded = geometry.attributes.position
   const groundedNormals = new T.Float32BufferAttribute(normal.array,3).setUsage(T.DynamicDrawUsage)
@@ -221,21 +232,34 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
     const scale = slug.scale.x
     const cos = Math.cos(slug.rotation.y), sin = Math.sin(slug.rotation.y)
     const [weightA,weightB] = body.morphTargetInfluences!
+    // Sample the footprint on either side of the midline. The subsequent clearance
+    // pass also checks the mantle overhangs against the same tilted section.
+    function groundAtVertex(i:number) {
+      const x=rest.getX(i)+weightA*poseA.getX(i)+weightB*poseB.getX(i)
+      const z=rest.getZ(i)+weightA*poseA.getZ(i)+weightB*poseB.getZ(i)
+      return heightAt(slug.position.x+scale*(cos*x+sin*z),slug.position.z+scale*(cos*z-sin*x))/scale
+    }
+    for (let ring=0; ring<=rings; ring++) {
+      const first=ring*(slices+1)
+      const left=first+slices/4, right=first+3*slices/4
+      const span=lateralOffset[left]-lateralOffset[right]
+      const slope=span>.02 ? T.MathUtils.clamp((groundAtVertex(left)-groundAtVertex(right))/span,-1.25,1.25) : 0
+      slopes[ring]=slope*(1-swim)
+    }
+    // Ease into and out of a ledge before solving the minimum safe height.
+    for (let r=1; r<=rings; r++) slopes[r]=T.MathUtils.lerp(slopes[r-1],slopes[r],slopeBlend)
+    for (let r=rings-1; r>=0; r--) slopes[r]=T.MathUtils.lerp(slopes[r+1],slopes[r],slopeBlend)
     for (let ring=0; ring<=rings; ring++) {
       let lift = -Infinity
       for(let side=0;side<slices;side++) {
         const i=ring*(slices+1)+side
-        const x=rest.getX(i)+weightA*poseA.getX(i)+weightB*poseB.getX(i)
         const y=rest.getY(i)+weightA*poseA.getY(i)+weightB*poseB.getY(i)
-        const z=rest.getZ(i)+weightA*poseA.getZ(i)+weightB*poseB.getZ(i)
-        const wx=slug.position.x+scale*(cos*x+sin*z)
-        const wz=slug.position.z+scale*(cos*z-sin*x)
-        lift=Math.max(lift,heightAt(wx,wz)/scale-y)
+        lift=Math.max(lift,groundAtVertex(i)-y-slopes[ring]*lateralOffset[i])
       }
       lifts[ring]=lift
     }
     // Projecting rhinophores, oral tentacles and cerata can reach a ledge before the foot.
-    for (const [joint,{ring,points}] of supports) {
+    for (const [joint,{ring,anchorZ,points}] of supports) {
       let support = -Infinity
       for (const point of points) {
         offset.copy(point).applyQuaternion(joint.quaternion).add(joint.position)
@@ -244,8 +268,9 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
         support=Math.max(support,heightAt(wx,wz)/scale-offset.y)
       }
       const base = Math.floor(ring)
-      lifts[base]=Math.max(lifts[base],support)
-      lifts[base+1]=Math.max(lifts[base+1],support)
+      for (const r of [base,base+1]) {
+        lifts[r]=Math.max(lifts[r],support-slopes[r]*(anchorZ-rest.getZ(r*(slices+1))))
+      }
     }
     // Bridge abrupt changes between adjacent sections without lowering any foot.
     const maxStep=2.6/rings
@@ -264,14 +289,18 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
     slug.position.y=center*scale+.003
     let maxShift=0
     for(let ring=0;ring<=rings;ring++) {
-      const shift=lifts[ring]-center
-      maxShift=Math.max(maxShift,Math.abs(shift))
       const lo=Math.max(0,ring-1), hi=Math.min(rings,ring+1)
-      const slope=(lifts[hi]-lifts[lo])/((hi-lo)*2.6/rings)
+      const span=(hi-lo)*2.6/rings
+      const centerZ=rest.getZ(ring*(slices+1))
+      const slope=(sectionShift(hi,centerZ)-sectionShift(lo,centerZ))/span
+      const twist=(slopes[hi]-slopes[lo])/span
       for(let side=0;side<=slices;side++){
         const i=ring*(slices+1)+side
+        const shift=lifts[ring]-center+slopes[ring]*lateralOffset[i]
+        maxShift=Math.max(maxShift,Math.abs(shift))
         grounded.setY(i,rest.getY(i)+shift)
-        groundedNormals.setX(i,normal.getX(i)-slope*normal.getY(i))
+        groundedNormals.setX(i,normal.getX(i)-(slope+twist*lateralOffset[i])*normal.getY(i))
+        groundedNormals.setZ(i,normal.getZ(i)-slopes[ring]*normal.getY(i))
       }
     }
     grounded.needsUpdate=true
@@ -280,7 +309,7 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
     appendages.forEach((joint,i)=>{
       const ring=(anchors[i].x/2.6+.5)*rings
       const base=Math.floor(ring)
-      joint.position.y+=T.MathUtils.lerp(lifts[base],lifts[base+1],ring-base)-center
+      joint.position.y+=T.MathUtils.lerp(sectionShift(base,anchors[i].z),sectionShift(base+1,anchors[i].z),ring-base)-center
     })
   }
   body.frustumCulled=false

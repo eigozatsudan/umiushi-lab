@@ -101,7 +101,9 @@ function stoneShape(seed: number, pebble: boolean) {
     const band = 7*y+1.3*x-.72*z+.26*Math.sin(5*z+phase)
     const seam = (1-smooth(Math.abs(Math.sin(band+phase)),.04,.26))*smooth(1-y,0,.55)
     const radius = 1+.115*lobe-.049*seam
-    pos.setXYZ(i,x*radius+.074*y*z,y*(.97+.13*lobe)+.075*x-.04*z,z*radius-.08*x*y)
+    // Shape a rounded crown and a sloping foot, with the equator below the sand.
+    const profile = pebble ? y : 1.42*Math.max(0,y)**2-.42+.58*Math.min(0,y)
+    pos.setXYZ(i,x*radius+.074*y*z,profile*(.97+.13*lobe)+.075*x-.04*z,z*radius-.08*x*y)
     const warm = .35+.29*Math.sin(band+.65*lobe)+.17*lobe
     color.copy(slate).lerp(ochre,warm)
     color.lerp(olive,.53*smooth(y,-.1,.8)*smooth(lobe,-.55,.8))

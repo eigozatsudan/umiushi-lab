@@ -49,12 +49,16 @@ export function createRhinophore(species: Exclude<Species,'leaf'> = 'blue') {
     dancer:[0xb34446,0xde7762,0xffd8c2], verconis:[0x2868a6,0x163e85,0x5589c3],
   }[species].map(hex => new T.Color(hex))
   const [sheath,stalk,edge] = pigments
-  const profile = [[.10,0],[.084,.036],[.063,.056],[.045,.047],[.039,.027],[.034,.14]]
+  const profile = [[.092,-.018],[.075,.018],[.056,.042],[.042,.076],[.036,.112],[.038,.14]]
+  const layerHeight = (t:number) => .145+.27*(1-(1-t)**1.24)
   const layers = species==='dancer' ? 14 : 11
   for (let i=0; i<layers; i++) {
-    const t = i/layers, y = .145+.27*t
-    const r = .046+.029*Math.sin(Math.PI*t)-.016*t
-    profile.push([r*.76,y],[r,y+.007],[r*.81,y+.015])
+    const t = i/layers
+    const y = layerHeight(t)
+    const spacing = layerHeight((i+1)/layers)-y
+    const stalkRadius = .037+.019*Math.sin(Math.PI*t)-.014*t
+    const lip = .004+.014*Math.sin(Math.PI*(t+.05))
+    profile.push([stalkRadius,y],[stalkRadius+lip,y+spacing*.35],[stalkRadius+.25*lip,y+spacing*.74])
   }
   profile.push([.022,.419],[.002,.443])
   const shape = new T.LatheGeometry(profile.map(([r,y]) => new T.Vector2(r,y)),24)
@@ -65,7 +69,8 @@ export function createRhinophore(species: Exclude<Species,'leaf'> = 'blue') {
     const crest = layer>=6 && (layer-6)%3===1
     const slope = T.MathUtils.smoothstep(y,.13,.18)
     pos.setXYZ(i,x+.075*(y/.443)**2,y+.43*x*slope,pos.getZ(i))
-    color.copy(layer<4 ? sheath : stalk).lerp(edge,y>.416 ? .9 : crest ? .55 : .06)
+    color.copy(sheath).lerp(stalk,T.MathUtils.smoothstep(y,.024,.15))
+    color.lerp(edge,y>.416 ? .64 : crest ? .28 : .03)
     colors.push(color.r,color.g,color.b)
   }
   shape.setAttribute('color',new T.Float32BufferAttribute(colors,3))
