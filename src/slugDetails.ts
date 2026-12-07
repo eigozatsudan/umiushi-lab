@@ -116,7 +116,7 @@ export function createGillPlume(stemColor = 0xe98337, tipColor = 0xffe7bd) {
   return geometry
 }
 
-export function createCerataFan(surface: boolean, side: number, size: number) {
+export function createCerataFan(surface: boolean, side: number, size: number, row: number) {
   const count=surface?9:5
   const pieces:T.BufferGeometry[]=[]
   const color=new T.Color()
@@ -125,9 +125,14 @@ export function createCerataFan(surface: boolean, side: number, size: number) {
   const band = new T.Color(surface ? 0x224995 : 0x73489e)
   const tip = new T.Color(surface ? 0x182f70 : 0xfff0d9)
   const up=new T.Vector3(0,1,0)
+  const phase=row*2.4+side*.8
+  const opening=(surface ? 1.6 : .85)*(1+.21*Math.sin(phase))
   for(let i=0;i<count;i++){
     const spread=i/(count-1)-.5
-    const length=size*(1-.55*Math.abs(spread))*(1+.075*Math.sin(2.6*i+side))
+    const tilt=Math.sin(phase+2.6*i)
+    const bend=Math.cos(phase+1.8*i)
+    const length=size*(1-.55*Math.abs(spread))*(1+.15*tilt)
+    const bandStart=.51+.07*bend, tipStart=.78+.055*tilt
     const profile=[[.019,0],[.033,.12],[.045,.32],[.046,.48],[.038,.65],[.032,.75],[.026,.84],[.015,.92],[.002,1]]
     const shape=new T.LatheGeometry(profile.map(([r,y])=>new T.Vector2(r,y*length)),12)
     const positions=shape.getAttribute('position'), colors:number[]=[]
@@ -136,16 +141,17 @@ export function createCerataFan(surface: boolean, side: number, size: number) {
       const azimuth = 2*Math.PI*Math.floor(j/profile.length)/12
       const core = .55+.35*Math.cos(2*azimuth+.6*i)
       color.copy(basePigment).lerp(middle,core*Math.sin(Math.PI*t))
-      color.lerp(band,T.MathUtils.smoothstep(t,.51,.70))
-      color.lerp(tip,T.MathUtils.smoothstep(t,.78,.89))
+      color.lerp(band,T.MathUtils.smoothstep(t,bandStart,bandStart+.18))
+      color.lerp(tip,T.MathUtils.smoothstep(t,tipStart,tipStart+.11))
       const arc = length*t*t
-      positions.setX(j,positions.getX(j)-arc*(surface ? .09 : .23))
-      positions.setZ(j,positions.getZ(j)+side*.065*arc*Math.sin(i+1))
+      positions.setX(j,positions.getX(j)-arc*((surface ? .09 : .23)+.13*bend))
+      positions.setZ(j,positions.getZ(j)+side*(surface ? .12 : .045)*arc*tilt)
       colors.push(color.r,color.g,color.b)
     }
     shape.computeVertexNormals()
     shape.setAttribute('color',new T.Float32BufferAttribute(colors,3))
-    const direction=new T.Vector3(spread*(surface?1.6:.85)-.16,surface?.07:1,side*(surface?1:.48+spread*.4)).normalize()
+    const direction=new T.Vector3(spread*opening-.16+.08*bend,
+      surface ? .07+.11*tilt : 1,side*(surface ? 1 : .36+spread*.28+.05*tilt)).normalize()
     shape.applyQuaternion(new T.Quaternion().setFromUnitVectors(up,direction))
     shape.translate(spread*.13,0,0)
     if (surface) {
@@ -153,7 +159,7 @@ export function createCerataFan(surface: boolean, side: number, size: number) {
       const curled = shape.clone()
       const point = new T.Vector3(), axis = new T.Vector3()
       const rotation = new T.Quaternion()
-      const curledTip = new T.Vector3(.45*spread-.42,.47,side).normalize()
+      const curledTip = new T.Vector3(.45*spread-.42+.09*bend,.47+.12*tilt,side).normalize()
       const base = new T.Vector3(spread*.13,0,0)
       const bent = curled.getAttribute('position')
       for (let j=0; j<positions.count; j++) {

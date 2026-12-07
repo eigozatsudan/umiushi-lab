@@ -12,9 +12,9 @@ export function createPortraitRenderer(renderer: T.WebGLRenderer, lights: T.Ligh
       stage.add(copy.target)
     }
   }
-  const camera = new T.PerspectiveCamera(26, 2.5, .1, 50)
+  const width = 512, height = 240
+  const camera = new T.PerspectiveCamera(26,width/height,.1,50)
   const direction = new T.Vector3(1.6,1.95,3.2).normalize()
-  const width = 400, height = 160
   const target = new T.WebGLRenderTarget(width,height,{colorSpace:T.SRGBColorSpace})
   const pixels = new Uint8Array(width*height*4)
   const canvas = document.createElement('canvas')
@@ -37,10 +37,20 @@ export function createPortraitRenderer(renderer: T.WebGLRenderer, lights: T.Ligh
     camera.position.set(0,0,0)
     camera.lookAt(direction.clone().negate())
     camera.updateMatrixWorld()
-    box.translate(center.negate()).applyMatrix4(camera.matrixWorldInverse)
-    const halfHeight = Math.max(box.max.y, -box.min.y, box.max.x/camera.aspect, -box.min.x/camera.aspect)
-    const distance = box.max.z+1.08*halfHeight/Math.tan(T.MathUtils.degToRad(camera.fov/2))
-    camera.position.copy(direction).multiplyScalar(Math.max(3.9,distance))
+    model.updateMatrixWorld(true)
+    const point=new T.Vector3(), toCamera=new T.Matrix4()
+    const slope=.95*Math.tan(T.MathUtils.degToRad(camera.fov/2))
+    let distance=0
+    model.traverse(part=>{
+      if (!(part instanceof T.Mesh)) return
+      toCamera.multiplyMatrices(camera.matrixWorldInverse,part.matrixWorld)
+      for (let i=0;i<part.geometry.attributes.position.count;i++) {
+        part.getVertexPosition(i,point).applyMatrix4(toCamera)
+        const halfHeight=Math.max(Math.abs(point.y),Math.abs(point.x)/camera.aspect)
+        distance=Math.max(distance,point.z+Math.max(camera.near,halfHeight/slope))
+      }
+    })
+    camera.position.copy(direction).multiplyScalar(distance)
 
     const previous = renderer.getRenderTarget()
     try {
@@ -54,10 +64,24 @@ export function createPortraitRenderer(renderer: T.WebGLRenderer, lights: T.Ligh
     }
     // WebGL reads from the bottom row; ImageData starts at the top.
     const stride = width*4
+    let left=width, right=-1, top=height, bottom=-1
     for (let y=0; y<height; y++) {
-      image.data.set(pixels.subarray(y*stride,(y+1)*stride),(height-1-y)*stride)
+      const row=height-1-y
+      image.data.set(pixels.subarray(y*stride,(y+1)*stride),row*stride)
+      for (let x=0;x<width;x++) {
+        if (!pixels[y*stride+x*4+3]) continue
+        left=Math.min(left,x)
+        right=Math.max(right,x)
+        top=Math.min(top,row)
+        bottom=Math.max(bottom,row)
+      }
     }
-    context.putImageData(image,0,0)
+    if (right<left) return ''
+    const bodyWidth=right-left+1, bodyHeight=bottom-top+1
+    const padX=Math.ceil(bodyWidth*.10), padY=Math.ceil(bodyHeight*.10)
+    canvas.width=bodyWidth+2*padX
+    canvas.height=bodyHeight+2*padY
+    context.putImageData(image,padX-left,padY-top)
     return canvas.toDataURL()
   }
 }

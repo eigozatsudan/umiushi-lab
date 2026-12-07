@@ -1,18 +1,20 @@
 import * as T from 'three'
 
 const smooth = T.MathUtils.smoothstep
+const foldWave = (u:number, side:number) => Math.sin(16*u+.85*side)+.28*Math.sin(28*u-1.4*side)
 
 // Each cross-section runs from the dorsal groove over both lips to the foot.
 export function appendLeafVertex(points: number[], u: number, s: number, c: number) {
   const taper = Math.sin(Math.PI*u)**.62
   const head = Math.exp(-(((u-.86)/.11)**2))
   const mantle = smooth(u,0,.16)*(1-smooth(u,.64,.81))
-  const wave = Math.sin(16*u+.85*s) + .28*Math.sin(28*u-1.4*s)
+  const wave = foldWave(u,s)
   const lip = s**4 * mantle
   const spine = .19*Math.sin(5*u) + .25*(1-u)**3
   const radius = taper*(.27+.23*head+.26*mantle)
-  const z = spine + radius*s*(1 - .24*c + mantle*.16*wave) - .11*s*lip
-  const y = .09 + taper*((.16+.13*head)*(1+c) + lip*(.55+.22*wave))
+  const roll = .5+.5*Math.tanh(1.8*wave)
+  const z = spine + radius*s*(1 - .24*c + mantle*.16*wave) - s*lip*(.065+.09*roll)
+  const y = .09 + taper*((.16+.13*head)*(1+c) + lip*(.53+.22*wave+.13*c*roll))
   points.push((u-.5)*2.6,y,z)
 }
 
@@ -44,9 +46,15 @@ export function paintLeafMantle(pixels: Uint8Array, width: number, height: numbe
       if (fleck.pigment < .53) color.lerp(dark,1-smooth(radius,.73,1.15))
       else if (fleck.pigment > .93) color.lerp(cream,1-smooth(radius,.68,1.12))
       const lip = smooth(u,.035,.14)*(1-smooth(u,.67,.80))
-      const distance = Math.abs(side-.25)
-      color.lerp(orange,lip*(1-smooth(distance,.042,.048)))
-      color.lerp(dark,lip*(1-smooth(distance,.013,.018)))
+      const fold = .5+.5*Math.tanh(1.8*foldWave(u,v<.5 ? 1 : -1))
+      const edge = side-.25+.005*Math.sin(24*u+2*fold)
+      const distance = Math.abs(edge)
+      const bandWidth = .032+.014*(1-fold)
+      const inkWidth = .005+.007*(1-fold)
+      color.lerp(orange,lip*(1-smooth(distance,bandWidth-.005,bandWidth)))
+      // The exposed inner edge is paler where the lip rolls over.
+      color.lerp(cream,lip*(.24+.46*fold)*Math.exp(-((edge+.021)**2)/.000055))
+      color.lerp(dark,lip*(1-smooth(distance,inkWidth,inkWidth+.004)))
       color.convertLinearToSRGB()
       const index = 4*(y*width+x)
       pixels[index] = Math.round(255*color.r)

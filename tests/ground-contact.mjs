@@ -107,6 +107,21 @@ for (const [species,progress,pose,strength] of [
 }
 console.log('Rock-edge contact, appendage clearance and picking bounds verified.')
 
+// Beside the back rock the nearest fan must not lift the trunk off the sand.
+const exoptata=createSeaSlug(7,'exoptata')
+createCrawl(exoptata.slug,aquarium,.53823,30,false,.45).advance(0)
+exoptata.poseBody(2,.08)
+exoptata.settleOnGround(heightAt)
+exoptata.slug.updateMatrixWorld()
+const trunk=exoptata.slug.children[0], footGaps=new Map()
+for (let i=0;i<trunk.geometry.attributes.uv.count;i++) {
+  const section=trunk.geometry.attributes.uv.getX(i)
+  trunk.getVertexPosition(i,vertex).applyMatrix4(trunk.matrixWorld)
+  const gap=vertex.y-heightAt(vertex.x,vertex.z)
+  footGaps.set(section,Math.min(footGaps.get(section) ?? Infinity,gap))
+}
+assert(Math.max(...footGaps.values())<.025,'Cerata force the trunk into an arch')
+
 const resting=createSeaSlug()
 const still=createCrawl(resting.slug,aquarium,.562,30,false,.45)
 let lowest=Infinity, highest=-Infinity

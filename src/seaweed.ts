@@ -1,5 +1,10 @@
 import * as T from 'three'
 
+export const seaweedBeds = [
+  [-3.92,-1.38,1.60],[-1.88,-2.36,.98],[3.54,-2.42,1.24],
+  [4.20,-1.20,.64],[-3.88,.74,.96],[1.36,-.58,1.26],
+]
+
 function bladeTexture() {
   const width = 96, height = 192
   const pixels = new Uint8Array(width*height*4)
@@ -72,8 +77,10 @@ function createClump(height: number, branched: boolean, random: () => number, ro
     const dx = Math.cos(angle), dz = Math.sin(angle)
     const reach = (.19+.18*random())*size
     if (!branched) {
-      base.set(dx*.06,0,dz*.06)
-      blade(base,angle,size,reach,size*(.064+.042*random()))
+      const basal = n%3===2
+      const radius = basal ? .14 : .06
+      base.set(dx*radius,0,dz*radius)
+      blade(base,angle,size*(basal ? .25 : 1),reach*(basal ? .85 : 1),size*(.064+.042*random()))
       continue
     }
     // Each pair of lateral blades grows from the same curved stipe.
@@ -100,6 +107,8 @@ function createClump(height: number, branched: boolean, random: () => number, ro
         blade(base,angle+side*(.95+.32*random()),len,len*(.82+.42*random()),len*.14)
       }
     }
+    base.set(dx*.035,0,dz*.035)
+    blade(base,angle+.32,.17*size,.24*size,.042*size)
   }
   const geometry = new T.BufferGeometry()
   const rest = new T.Float32BufferAttribute(positions,3)
@@ -163,13 +172,9 @@ export function createSeaweed(surfaces: T.Mesh[], random: () => number) {
   const material = new T.MeshStandardMaterial({
     map:bladeTexture(), vertexColors:true, roughness:.58, side:T.DoubleSide,
   })
-  const beds = [
-    [-3.15,-1.45,1.95],[-1.96,-1.95,1.52],[2.65,-1.70,2.1],
-    [3.53,-.48,1.35],[-3.44,.62,.96],[1.60,-1.82,1.40],
-  ]
   const probe = new T.Raycaster(undefined,new T.Vector3(0,-1,0))
   for (const surface of surfaces) surface.updateWorldMatrix(true,false)
-  const clumps = beds.map(([x,z,height],i) => {
+  const clumps = seaweedBeds.map(([x,z,height],i) => {
     function rootHeight(dx:number,dz:number) {
       probe.ray.origin.set(x+dx,4,z+dz)
       return probe.intersectObjects(surfaces,false)[0].point.y-.008

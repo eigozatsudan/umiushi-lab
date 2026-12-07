@@ -8,8 +8,69 @@
 .viewport.night:before{opacity:.28}
 
 .id{display:flex;align-items:center;justify-content:space-between}
-#specimen-select{min-width:0;max-width:76%;font:12px var(--mono);color:var(--mint);background:#1b303b;border:1px solid #3a5360;border-radius:5px;padding:7px 10px;cursor:pointer}
+.specimen-picker {
+  position: relative; display: grid; grid-template-columns: minmax(0,1fr); min-width: 0; flex: 1;
+}
+#specimen-select {
+  grid-area: 1 / 1; appearance: none; width: 100%; min-width: 0; min-height: 34px;
+  font: 12px var(--mono); color: transparent; background: #1b303b;
+  border: 1px solid #3a5360; border-radius: 5px; cursor: pointer;
+}
+#specimen-select option { color: var(--mint); background: #1b303b; }
+#selection-caption {
+  grid-area: 1 / 1; align-self: center; z-index: 1; pointer-events: none;
+  padding: 6px 22px 6px 9px; color: var(--mint); font: 12px/1.45 var(--mono);
+  overflow-wrap: anywhere;
+}
+.specimen-picker::after {
+  content: ''; position: absolute; right: 9px; top: calc(50% - 4px);
+  width: 6px; height: 6px; border: solid var(--mint); border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg); pointer-events: none;
+}
 
 #tank:focus-visible{outline:2px solid var(--mint);outline-offset:-3px}
+.hud span,.scale,#viewname {
+  background: #123338eb;
+  border-radius: 3px;
+  padding: 3px 5px;
+}
 #wake-status{margin:0;color:var(--mint);font-size:12px}
 #wake-status:not(:empty){margin-top:8px}
+
+.observation-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.observation-controls .id { gap: 10px; font-size: 12px; letter-spacing: normal; }
+.observation-controls .spec-actions { margin: 0; }
+.observation-controls button { min-height: 38px; }
+.observation-controls #wake-status:empty { display: none; }
+@media (min-width: 781px) {
+  .plate img { height: 132px; }
+}
+@media (max-width: 780px) {
+  .observation-controls { border-top: 1px solid var(--border); padding: 12px 14px; }
+  #specimen-select { min-height: 40px; }
+  .observation-controls button { min-height: 42px; }
+}
+
+/* Keep the entire observation panel within a short landscape viewport. */
+@media (orientation: landscape) and (max-width: 1024px) and (max-height: 520px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .viewer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(188px, 27%);
+    grid-template-rows: 38px 1fr auto;
+    min-height: min(100dvh, 440px);
+  }
+  .viewer .bar { grid-column: 1 / -1; height: 38px; }
+  .viewport { grid-column: 1; grid-row: 2 / 4; height: auto; }
+  .viewport canvas { position: absolute; inset: 0; }
+  .viewer .observation-controls { grid-column: 2; grid-row: 2; align-content: start; gap: 6px; padding: 8px 10px 4px; border-top: 0; }
+  .observation-controls .id { display: grid; gap: 4px; }
+  #specimen-select { min-height: 40px; }
+  .spec-actions button { padding: 6px 2px; font-size: 12px; line-height: 1.4; }
+  #wake-status:not(:empty) { margin: 0; }
+  .viewer .actions { grid-column: 2; grid-row: 3; flex-wrap: wrap; gap: 4px; height: auto; padding: 5px 10px; }
+}

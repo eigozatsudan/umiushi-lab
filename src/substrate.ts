@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {seaweedBeds} from './seaweed.ts'
 
 const smooth = T.MathUtils.smoothstep
 const lerp = T.MathUtils.lerp
@@ -89,7 +90,7 @@ function reliefMaterial(rock: boolean) {
 }
 
 function stoneShape(seed: number, pebble: boolean) {
-  const geo = new T.SphereGeometry(1,pebble ? 12 : 44,pebble ? 8 : 28)
+  const geo = new T.SphereGeometry(1,pebble ? 20 : 44,pebble ? 14 : 28)
   const pos = geo.getAttribute('position')
   const colors:number[] = []
   const slate = new T.Color(0xb0bfc0), ochre = new T.Color(0xc4aa8d), olive = new T.Color(0x939b77)
@@ -127,7 +128,7 @@ function stoneShape(seed: number, pebble: boolean) {
 }
 
 function sandBed(rocks:T.Mesh[]) {
-  const geo = new T.BoxGeometry(9,.32,5.5,48,1,30)
+  const geo = new T.BoxGeometry(9,.32,5.5,80,1,50)
   const pos = geo.getAttribute('position'), normals = geo.getAttribute('normal'), uv = geo.getAttribute('uv')
   const colors:number[] = []
   const beds = rocks.map(({position,scale,rotation}) => ({
@@ -137,8 +138,11 @@ function sandBed(rocks:T.Mesh[]) {
     const x=pos.getX(i), y=pos.getY(i), z=pos.getZ(i)
     const wave = Math.sin(5.8*z+.9*x+.8*Math.sin(1.7*x))
     const patch = noise((x+5)/9,(z+3)/6,5)
-    const rise = .036+.022*wave+.028*(patch-.5)
-    if (y>0) pos.setY(i,y+rise)
+    let rise = .036+.022*wave+.028*(patch-.5)
+    for (const [rootX,rootZ] of seaweedBeds) {
+      const dx=(x-rootX+.06)/.36, dz=(z-rootZ)/.24
+      rise+=.075*Math.exp(-dx*dx-dz*dz)
+    }
     const edge = Math.abs(normals.getY(i))<.5
     if (edge) uv.setXY(i,(Math.abs(normals.getX(i))>.5 ? z : x)*.73,y*.73)
     else uv.setXY(i,x*.73,z*.73)
@@ -147,7 +151,11 @@ function sandBed(rocks:T.Mesh[]) {
       const dx=x-bed.x, dz=z-bed.z
       const distance = Math.hypot((dx*bed.cos-dz*bed.sin)/bed.w,(dx*bed.sin+dz*bed.cos)/bed.d)
       contact = Math.max(contact,1-smooth(distance,.84,1.24))
+      if (bed.w<.4 && distance<1.75) {
+        rise+=.12*bed.w*(1-smooth(distance,.66,1.75))*(.6+.4*Math.sin(9*x+6*z))
+      }
     }
+    if (y>0) pos.setY(i,y+rise)
     const value = (y<0 ? .68 : 1)-.23*contact+.06*(patch-.5)+.028*wave
     colors.push(value,value*(.98+.02*patch),value*(.92+.08*patch))
   }
@@ -176,7 +184,11 @@ export function createSubstrate(random: () => number) {
   const pebbles = [0,1,2,3].map(seed=>stoneShape(seed,true))
   for (let i=0; i<44; i++) {
     const r = .045+random()*.18
-    rocks.push(rock(pebbles[i%pebbles.length],random()*8.6-4.3,random()*5.2-2.6,.023,r*1.4,r*.63,r))
+    const x=random()*8.6-4.3, z=random()*5.2-2.6
+    const burial=.12+.52*hash(i,27)
+    const mesh=rock(pebbles[i%pebbles.length],x,z,.036+r*(.32-burial),r*1.4,r*.63,r)
+    mesh.rotation.z=.32*(hash(i,31)-.5)
+    rocks.push(mesh)
   }
   const floor = sandBed(rocks)
   return {surfaces:[floor,...rocks],centerRock,leftRock,rightRock}

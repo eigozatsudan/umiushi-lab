@@ -170,7 +170,7 @@ export function createRoom() {
     }
     turned(parent,clay,x+1.13,y+.08,.53,[[.24,0],[.36,.18],[.39,.48],[.23,.68],[.14,.72],[.15,.82]])
   }
-  shelf(back,2.2,1.6)
+  shelf(back,2.7,3.37)
   shelf(front,-3.5,.4)
 
   function print(parent:T.Group,x:number,y:number) {
@@ -207,9 +207,9 @@ export function createRoom() {
   }
   function setNight(night:boolean) {
     pane.map = night ? nightView : dayView
-    shade.emissiveIntensity = night ? .80 : .06
+    shade.emissiveIntensity = night ? .16 : .06
     roomLight.color.setHex(night ? 0xffb477 : 0xffedcd)
-    roomLight.intensity = night ? 14 : 25
+    roomLight.intensity = night ? 2.8 : 25
     if (night) roomLight.position.set(5.9,.60,-6.85)
     else roomLight.position.set(-6,3.2,-5.6)
   }

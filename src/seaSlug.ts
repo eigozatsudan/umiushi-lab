@@ -13,10 +13,10 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
   const surface=species==='dragon'
   const cerata=surface || species==='exoptata'
   const leaf=species==='leaf'
-  const rings = 40, slices = 40
+  const rings = dancer ? 84 : 40, slices = dancer ? 56 : 40
   for (let i = 0; i <= rings; i++) {
     const u = i / rings
-    const width = Math.pow(Math.sin(Math.PI * u), 0.57) * (0.48 + 0.22 * u)
+    const width = Math.pow(Math.sin(Math.PI * u), dancer ? .42 : .57) * (.48 + .22 * u)
     const bend = .18 * Math.sin(5*u)
     for (let j = 0; j <= slices; j++) {
       const a = j / slices * Math.PI * 2, s = Math.sin(a), c = Math.cos(a)
@@ -26,14 +26,18 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
         const taper = .52+.48*T.MathUtils.smoothstep(u,0,.52)
         pos.push((u-.5)*2.6,.09+width*(.19+.36*c),width*.37*taper*s+bend)
       } else {
-        const ripple = Math.cos(29*u + 2*s) * (dancer ? .24 : .13) * width * s*s
+        const fold = dancer
+          ? .22*Math.sin(22*u+1.6*s+.8*Math.sin(6*u))+.055*Math.sin(46*u-2.3*s)
+          : .13*Math.cos(29*u+2*s)
+        const ripple = fold*width*s*s
         const mantle = T.MathUtils.smoothstep(u,.08,.21)
-        const rim = Math.pow(Math.abs(s),6)*mantle
+        const rim = Math.pow(Math.abs(s),dancer ? 3 : 6)*mantle
         const breadth = dancer ? 1.44 : species==='verconis' ? .72 : .98
         const foot = T.MathUtils.smoothstep(-c,.08,.64)
         const radius = width*breadth*(.39+.61*mantle)*(1-.38*foot)
         const y = .09 + width*(.25+.52*c)*(.55+.45*mantle) + rim*(ripple+.038)
-        pos.push((u-.5)*2.6,y,bend+radius*s*(1+rim*(.14+ripple)))
+        const curl = dancer ? .12*rim*Math.sin(22*u+1.6*s)*width : 0
+        pos.push((u-.5)*2.6+curl,y,bend+radius*s*(1+rim*(.14+ripple)))
       }
       uvs.push(u,j/slices)
       if (i<rings && j<slices) {
@@ -150,7 +154,7 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
   if(cerata){
     const bases=surface?[.59,-.08,-.68]:[.57,.26,-.08,-.42,-.73]
     for(const [i,x] of bases.entries()) for(const side of [-1,1]){
-      const fan=createCerataFan(surface,side,(surface?.87:.67)-i*.08)
+      const fan=createCerataFan(surface,side,(surface?.87:.67)-i*.08,i)
       const joint=mountOnBody(x/2.6+.5,side*.155,.023)
       const mesh = new T.Mesh(fan,skin)
       joint.add(mesh)
@@ -244,7 +248,7 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
       lifts[base+1]=Math.max(lifts[base+1],support)
     }
     // Bridge abrupt changes between adjacent sections without lowering any foot.
-    const maxStep=.065
+    const maxStep=2.6/rings
     for(let r=1;r<=rings;r++) lifts[r]=Math.max(lifts[r],lifts[r-1]-maxStep)
     for(let r=rings-1;r>=0;r--) lifts[r]=Math.max(lifts[r],lifts[r+1]-maxStep)
     if (swim === 0 || launchHeight === undefined) launchHeight = lifts[rings/2]*scale
@@ -281,15 +285,53 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
   }
   body.frustumCulled=false
   poseBody(0)
+  // Keep a point on the outermost part of each horn, plume or fan for occlusion checks.
+  const tips=appendages.map(joint=>{
+    const mesh=joint.children[0] as T.Mesh
+    const vertices=mesh.geometry.getAttribute('position')
+    let index=0, farthest=0
+    for (let i=0; i<vertices.count; i++) {
+      const length=offset.fromBufferAttribute(vertices,i).lengthSq()
+      if (length>farthest) { index=i; farthest=length }
+    }
+    return {mesh,index}
+  })
   function viewSamples() {
-    body.updateWorldMatrix(true,false)
+    slug.updateWorldMatrix(true,true)
     // Include the tips and both flanks: a rock may hide half the mantle
     // while leaving its centerline visible.
-    return [[.1,0],[.32,.18],[.32,-.18],[.55,0],[.75,.18],[.75,-.18],[.92,0]].map(([u,v]) => {
+    function mantlePoint(u:number,v:number) {
       const around=T.MathUtils.euclideanModulo(v+(surface ? .5 : 0),1)
       const index=Math.round(u*rings)*(slices+1)+Math.round(around*slices)
       return body.getVertexPosition(index,new T.Vector3()).applyMatrix4(body.matrixWorld)
-    })
+    }
+    const samples=[mantlePoint(0,0),mantlePoint(1,0)]
+    for (const u of [.08,.2,.34,.5,.66,.8,.92]) {
+      for (const v of [0,.12,-.12,.22,-.22]) samples.push(mantlePoint(u,v))
+    }
+    for (const {mesh,index} of tips) samples.push(mesh.getVertexPosition(index,new T.Vector3()).applyMatrix4(mesh.matrixWorld))
+    return samples
   }
-  return {slug, poseBody, settleOnGround, viewSamples}
+  function viewBounds() {
+    slug.updateWorldMatrix(true,true)
+    // A single box around an animal on a slope includes large empty corners.
+    // Fit the mantle in sections, then enclose each posed appendage separately.
+    const boxes=Array.from({length:6},()=>new T.Box3())
+    const point=new T.Vector3()
+    for (let i=0; i<position.count; i++) {
+      const section=Math.min(5,Math.floor(Math.floor(i/(slices+1))*6/rings))
+      boxes[section].expandByPoint(body.getVertexPosition(i,point).applyMatrix4(body.matrixWorld))
+    }
+    for (const {mesh} of tips) boxes.push(new T.Box3().setFromObject(mesh,true))
+    const bounds=new T.Box3()
+    for (const box of boxes) bounds.union(box)
+    const center=bounds.getCenter(new T.Vector3()), corners:T.Vector3[]=[]
+    for (const {min,max} of boxes) {
+      for (const x of [min.x,max.x]) for (const y of [min.y,max.y]) for (const z of [min.z,max.z]) {
+        corners.push(new T.Vector3(x,y,z).sub(center))
+      }
+    }
+    return {center,corners}
+  }
+  return {slug, poseBody, settleOnGround, viewSamples, viewBounds}
 }

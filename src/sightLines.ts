@@ -1,0 +1,106 @@
+import * as T from 'three'
+
+// The procedural meshes lay out adjacent triangles in strips (sand rows, mantle
+// rings and individual blades). Keep small runs together in a tree of bounds.
+function indexMesh(mesh:T.Mesh) {
+  const geometry=mesh.geometry
+  const position=geometry.getAttribute('position')
+  const indices=geometry.index?.array ?? Uint32Array.from({length:position.count},(_,i)=>i)
+  const points=Array.from({length:position.count},()=>new T.Vector3())
+  type Node = {box:T.Box3, start:number, end:number, children?:[Node,Node]}
+  function partition(start:number,end:number):Node {
+    const node:Node={box:new T.Box3(),start,end}
+    if (end-start>24*3) {
+      const middle=start+3*Math.floor((end-start)/6)
+      node.children=[partition(start,middle),partition(middle,end)]
+    }
+    return node
+  }
+  const root=partition(0,indices.length)
+  function refit(node:Node) {
+    if (node.children) {
+      const [left,right]=node.children
+      refit(left)
+      refit(right)
+      node.box.copy(left.box).union(right.box)
+    } else {
+      node.box.makeEmpty()
+      for (let i=node.start;i<node.end;i++) node.box.expandByPoint(points[indices[i]])
+    }
+  }
+  function update() {
+    for (let i=0;i<points.length;i++) mesh.getVertexPosition(i,points[i])
+    refit(root)
+  }
+  update()
+
+  const hit=new T.Vector3()
+  function intersects(node:Node,ray:T.Ray,segment:T.Box3,farSquared:number):boolean {
+    if (!segment.intersectsBox(node.box) || !ray.intersectsBox(node.box)) return false
+    if (node.children) return intersects(node.children[0],ray,segment,farSquared) ||
+      intersects(node.children[1],ray,segment,farSquared)
+    for (let i=node.start;i<node.end;i+=3) {
+      const a=points[indices[i]], b=points[indices[i+1]], c=points[indices[i+2]]
+      if (ray.intersectTriangle(a,b,c,false,hit) && ray.origin.distanceToSquared(hit)<farSquared) return true
+    }
+    return false
+  }
+  return {update,blocks:(ray:T.Ray,segment:T.Box3,farSquared:number)=>intersects(root,ray,segment,farSquared)}
+}
+
+export function createSightLines(scenery:T.Object3D[], residents:T.Group[]) {
+  const staticTrees=new Map<T.BufferGeometry,ReturnType<typeof indexMesh>>()
+  const entries = [...scenery,...residents].flatMap(root=>{
+    const meshes:T.Mesh[]=[]
+    root.traverse(part=>{if (part instanceof T.Mesh) meshes.push(part)})
+    return meshes.map(mesh=>{
+      const weights=mesh.morphTargetInfluences ?? []
+      const tree=staticTrees.get(mesh.geometry) ?? indexMesh(mesh)
+      if (!weights.length) staticTrees.set(mesh.geometry,tree)
+      return {root,mesh,tree,sphere:new T.Sphere(),inverse:new T.Matrix4(),
+        weights:weights.slice(),version:(mesh.geometry.getAttribute('position') as T.BufferAttribute).version}
+    })
+  })
+  // Broad-phase bounds and transforms are shared by all rays in one search.
+  return (selected?:T.Group)=>{
+    const blockers=entries.filter(entry=>entry.root!==selected)
+    for (const {mesh,sphere,inverse} of blockers) {
+      mesh.updateWorldMatrix(true,false)
+      if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere()
+      sphere.copy(mesh.geometry.boundingSphere!).applyMatrix4(mesh.matrixWorld)
+      inverse.copy(mesh.matrixWorld).invert()
+    }
+    const prepared=new Set<T.Mesh>()
+    const worldRay=new T.Ray(), localRay=new T.Ray(), stop=new T.Vector3()
+    const segment=new T.Box3(), worldSegment=new T.Box3()
+    return (eye:T.Vector3,sample:T.Vector3)=>{
+      worldRay.origin.copy(eye)
+      worldRay.direction.subVectors(sample,eye).normalize()
+      // Stop just before the sample so contact with its supporting rock is allowed.
+      stop.copy(sample).addScaledVector(worldRay.direction,-.005)
+      worldSegment.set(eye,eye).expandByPoint(stop)
+      for (const entry of blockers) {
+        const {mesh,sphere,inverse,tree}=entry
+        if (!worldSegment.intersectsSphere(sphere) || !worldRay.intersectsSphere(sphere)) continue
+        if (!prepared.has(mesh)) {
+          const weights=mesh.morphTargetInfluences ?? []
+          const version=(mesh.geometry.getAttribute('position') as T.BufferAttribute).version
+          if (version!==entry.version || weights.some((weight,i)=>weight!==entry.weights[i])) {
+            tree.update()
+            entry.version=version
+            entry.weights=weights.slice()
+          }
+          prepared.add(mesh)
+        }
+        localRay.origin.copy(eye).applyMatrix4(inverse)
+        localRay.direction.copy(stop).applyMatrix4(inverse)
+        segment.set(localRay.origin,localRay.origin).expandByPoint(localRay.direction)
+        localRay.direction.sub(localRay.origin)
+        const farSquared=localRay.direction.lengthSq()
+        localRay.direction.normalize()
+        if (tree.blocks(localRay,segment,farSquared)) return true
+      }
+      return false
+    }
+  }
+}

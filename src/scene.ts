@@ -2,7 +2,8 @@ import * as T from 'three'
 import {createGroundHeight} from './ground'
 import {createCrawl, createRestSchedule} from './crawl'
 import {onTankTap} from './tankTap'
-import {observationDirection} from './observationView'
+import {startObservationSearch, observationDistance} from './observationView'
+import {createSightLines} from './sightLines'
 import {createPortraitRenderer} from './portrait'
 import {createControls} from './controls'
 import {createAquarium} from './aquarium'
@@ -27,6 +28,7 @@ export function startScene(canvas: HTMLCanvasElement) {
   const lighting = document.querySelector<HTMLSelectElement>('#lighting')!
   const viewport = document.getElementById('viewport')!
   const room = createRoom()
+  const aquarium=createAquarium()
   const roomBackground = new T.Color()
   function applyLighting() {
     const night = lighting.value === 'night'
@@ -40,19 +42,28 @@ export function startScene(canvas: HTMLCanvasElement) {
     fog.color.setHex(night ? 0x193552 : 0x3d858a)
     fog.density = night ? .036 : .024
     room.setNight(night)
+    aquarium.waterSurface.material.uniforms.tint.value.setHex(night ? 0x67899c : 0xbce3de)
     roomBackground.setHex(night ? 0x354454 : 0xbcb5a6)
     viewport.classList.toggle('night', night)
   }
   applyLighting()
   light.position.set(-3,8,4)
   scene.add(ambient,light,waterLight,waterLight.target)
-  const aquarium=createAquarium()
   const {tank,particles}=aquarium
   for (const surface of aquarium.surfaces) surface.receiveShadow = true
   for (const rock of [aquarium.centerRock,aquarium.leftRock,aquarium.rightRock]) rock.castShadow = true
   for (const clump of aquarium.seaweed.group.children) clump.castShadow = clump.receiveShadow = true
   const heightAt=createGroundHeight(aquarium.surfaces)
   const selector=document.querySelector<HTMLSelectElement>('#specimen-select')!
+  const selectionCaption=document.getElementById('selection-caption')!
+  const compactLayout=matchMedia('(max-width: 780px), (orientation: landscape) and (max-width: 1024px) and (max-height: 520px)')
+  const observationControls=document.querySelector<HTMLElement>('.observation-controls')!
+  function placeObservationControls() {
+    if (compactLayout.matches) viewport.parentElement!.append(observationControls)
+    else document.querySelector('aside .spec')!.prepend(observationControls)
+  }
+  placeObservationControls()
+  compactLayout.addEventListener('change',placeObservationControls)
   const specimenImage=document.querySelector<HTMLImageElement>('#specimen')!
   const takePortrait = createPortraitRenderer(renderer,[ambient,light,waterLight])
   const residents: Species[]=['blue','blue','blue','dancer','leaf','dragon','anna','exoptata','verconis']
@@ -95,6 +106,7 @@ export function startScene(canvas: HTMLCanvasElement) {
   const controls=createControls(camera,canvas)
   function applyQuality() {
     renderer.setPixelRatio(Math.min(devicePixelRatio,mobile.matches ? 1.5 : 2))
+    particles.material.uniforms.pixelRatio.value=renderer.getPixelRatio()
     const size = mobile.matches ? 512 : 1024
     if (waterLight.shadow.mapSize.x !== size) {
       waterLight.shadow.mapSize.set(size,size)
@@ -105,9 +117,28 @@ export function startScene(canvas: HTMLCanvasElement) {
   applyQuality()
   mobile.addEventListener('change',applyQuality)
   const direction=new T.Vector3(.32,.34,1).normalize()
+  const sightLines=createSightLines([...aquarium.surfaces,...aquarium.seaweed.group.children],roots)
+  let search:ReturnType<typeof startObservationSearch>|undefined
+  let turnTo:T.Vector3|undefined
+  let autoView=false, checkViewIn=0, zoomRatio=1
+  let specimenCorners:T.Vector3[]=[]
+  const centerOffset=new T.Vector3()
+  const targetCenter=new T.Vector3()
+  function measureSpecimen() {
+    const {center,corners}=selected.viewBounds()
+    specimenCorners=corners
+    centerOffset.copy(center).sub(selected.slug.position)
+  }
+  function fitDistance(from:T.Vector3) {
+    return observationDistance(specimenCorners,from,camera.fov,camera.aspect)
+  }
+  function specimenDistance(from:T.Vector3) {
+    return T.MathUtils.clamp(fitDistance(from)*zoomRatio,controls.minDistance,controls.maxDistance)
+  }
   const viewName=document.getElementById('viewname')!
   function framingDistance() {
-    return following ? Math.max(2.2,3.15/camera.aspect) : Math.max(12.6,19/camera.aspect)
+    if (following) return specimenDistance(camera.position.clone().sub(controls.target).normalize())
+    return Math.max(12.6,19/camera.aspect)
   }
   function stopOrbit() {
     controls.enableDamping=false
@@ -117,6 +148,9 @@ export function startScene(canvas: HTMLCanvasElement) {
   function reset(){
     stopOrbit()
     following=false
+    search=undefined
+    turnTo=undefined
+    autoView=false
     controls.minDistance=2.2
     controls.target.set(0,1,0)
     const distance=framingDistance()
@@ -127,6 +161,9 @@ export function startScene(canvas: HTMLCanvasElement) {
   function resize(){
     const {width,height}=canvas.getBoundingClientRect()
     if (!width || !height) return
+    search=undefined
+    turnTo=undefined
+    checkViewIn=0
     const previousDistance = framingDistance()
     renderer.setSize(width,height,false)
     camera.aspect=width/height
@@ -137,31 +174,60 @@ export function startScene(canvas: HTMLCanvasElement) {
     offset.setLength(T.MathUtils.clamp(offset.length()*distance/previousDistance,controls.minDistance,controls.maxDistance))
     camera.position.copy(controls.target).add(offset)
     controls.update()
+    if (following && compactLayout.matches) viewport.parentElement!.scrollIntoView({block:'nearest'})
   }
   resize()
   reset()
   new ResizeObserver(()=>{resize()}).observe(canvas.parentElement!)
   document.getElementById('reset')!.onclick=reset
-  const obstacles = [...aquarium.surfaces,...aquarium.seaweed.group.children]
-  let autoView=false, checkViewIn=0
-  let turnTo:T.Vector3|undefined
-  controls.addEventListener('start',()=>{autoView=false; turnTo=undefined})
+  function startSearch(center:T.Vector3,from:T.Vector3,allowHidden:number) {
+    const samples=selected.viewSamples()
+    return startObservationSearch(center.clone(),specimenDistance,from.clone(),samples,
+      sightLines(selected.slug),samples.length-allowHidden)
+  }
+  let interacting=false
+  const gestureDirection=new T.Vector3(), gestureEnd=new T.Vector3()
+  controls.addEventListener('start',()=>{
+    interacting=true
+    gestureDirection.subVectors(camera.position,controls.target).normalize()
+    search=undefined
+    turnTo=undefined
+  })
+  controls.addEventListener('end',()=>{
+    interacting=false
+    if (!following || !autoView) return
+    gestureEnd.subVectors(camera.position,controls.target).normalize()
+    if (gestureEnd.dot(gestureDirection)<.99999) autoView=false
+    else zoomRatio=controls.getDistance()/fitDistance(gestureEnd)
+    checkViewIn=0
+  })
   function focus(){
     stopOrbit()
     following=true
+    zoomRatio=1
     controls.minDistance=1.1
-    controls.target.copy(selected.slug.position).y+=selected.drift ? -.04 : .14
+    measureSpecimen()
+    controls.target.copy(selected.slug.position).add(centerOffset)
     tank.updateWorldMatrix(true,true)
-    const distance=framingDistance()
-    const clear=observationDirection(controls.target,distance,direction,selected.viewSamples(),obstacles)
-    camera.position.copy(controls.target).addScaledVector(clear,distance)
+    // Look across the head and tail, with enough elevation to separate paired folds and cerata.
+    const elevation = selected.drift ? 2.3 : selected.kind==='leaf' ? 1.5 : .85
+    const preferred = new T.Vector3(.28,elevation,1).normalize()
+      .applyAxisAngle(camera.up,selected.slug.rotation.y)
+    search=startSearch(controls.target,preferred,0)
+    const complete=search.advance()
+    const clear=search.direction
+    camera.position.copy(controls.target).addScaledVector(clear,specimenDistance(clear))
+    if (complete) search=undefined
     autoView=true
     turnTo=undefined
     checkViewIn=.8
     controls.update()
     viewName.textContent='SPECIMEN '+selected.id
   }
-  document.getElementById('focus')!.onclick=focus
+  document.getElementById('focus')!.onclick=()=>{
+    focus()
+    if (compactLayout.matches) viewport.parentElement!.scrollIntoView({block:'nearest'})
+  }
   const wakeStatus=document.getElementById('wake-status')!
   let clearStatus=0
   function showPortrait() {
@@ -173,6 +239,7 @@ export function startScene(canvas: HTMLCanvasElement) {
   function select(index:number){
     selected=specimens[index]
     selector.selectedIndex=index
+    selectionCaption.textContent=selector.options[index].text
     showPortrait()
     wakeStatus.textContent=''
     specimenImage.alt=selected.info.name+'の模型'
@@ -189,6 +256,12 @@ export function startScene(canvas: HTMLCanvasElement) {
   function zoom(factor:number){
     const offset=camera.position.clone().sub(controls.target)
     offset.setLength(T.MathUtils.clamp(offset.length()*factor,controls.minDistance,controls.maxDistance))
+    if (following && autoView) {
+      zoomRatio=offset.length()/fitDistance(offset.clone().normalize())
+      search=undefined
+      turnTo=undefined
+      checkViewIn=0
+    }
     camera.position.copy(controls.target).add(offset)
     controls.update()
   }
@@ -240,22 +313,29 @@ export function startScene(canvas: HTMLCanvasElement) {
     const distance=viewOffset.subVectors(camera.position,controls.target).length()
     viewOffset.normalize()
     checkViewIn-=seconds
-    if (!turnTo && checkViewIn<=0) {
-      const clear=observationDirection(controls.target,distance,viewOffset,selected.viewSamples(),obstacles,4)
+    if (!search && !turnTo && checkViewIn<=0) {
+      measureSpecimen()
+      targetCenter.copy(selected.slug.position).add(centerOffset)
+      search=startSearch(targetCenter,viewOffset,1)
+    }
+    if (search && search.advance()) {
+      const clear=search.direction
       if (clear.dot(viewOffset)<.999) turnTo=clear
+      search=undefined
       checkViewIn=.8
     }
+    const blend=reduced.matches ? 1 : -Math.expm1(-5*seconds)
     if (turnTo) {
       orbit.setFromVector3(viewOffset)
       goalOrbit.setFromVector3(turnTo)
       const angle=goalOrbit.theta-orbit.theta
-      const blend=reduced.matches ? 1 : -Math.expm1(-5*seconds)
       orbit.theta+=Math.atan2(Math.sin(angle),Math.cos(angle))*blend
       orbit.phi=T.MathUtils.lerp(orbit.phi,goalOrbit.phi,blend)
       viewOffset.setFromSpherical(orbit)
-      camera.position.copy(controls.target).addScaledVector(viewOffset,distance)
       if (viewOffset.dot(turnTo)>.9999) turnTo=undefined
     }
+    controls.target.lerp(targetCenter.copy(selected.slug.position).add(centerOffset),blend)
+    camera.position.copy(controls.target).addScaledVector(viewOffset,T.MathUtils.lerp(distance,specimenDistance(viewOffset),blend))
   }
   let previous=0
   function frame(time:number){
@@ -283,10 +363,11 @@ export function startScene(canvas: HTMLCanvasElement) {
       movement.subVectors(selected.slug.position,movement)
       camera.position.add(movement)
       controls.target.add(movement)
-      if (autoView) followView(seconds)
+      if (autoView && !interacting) followView(seconds)
     }
     if (!reduced.matches) {
       aquarium.seaweed.advance(seconds)
+      aquarium.waterSurface.material.uniforms.phase.value+=seconds*.54
       particles.position.y=.065*Math.sin(time*.0005)
     }
     controls.update()
