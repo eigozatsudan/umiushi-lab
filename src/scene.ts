@@ -2,7 +2,7 @@ import * as T from 'three'
 import {createGroundHeight} from './ground'
 import {createCrawl, createRestSchedule} from './crawl'
 import {onTankTap} from './tankTap'
-import {startObservationSearch, observationDistance} from './observationView'
+import {createOverviewFraming, startObservationSearch, observationDistance} from './observationView'
 import {createSightLines} from './sightLines'
 import {createPortraitRenderer} from './portrait'
 import {createControls} from './controls'
@@ -116,7 +116,7 @@ export function startScene(canvas: HTMLCanvasElement) {
   }
   applyQuality()
   mobile.addEventListener('change',applyQuality)
-  const direction=new T.Vector3(.32,.34,1).normalize()
+  const overview=createOverviewFraming(tank)
   const sightLines=createSightLines([...aquarium.surfaces,...aquarium.seaweed.group.children],roots)
   let search:ReturnType<typeof startObservationSearch>|undefined
   let turnTo:T.Vector3|undefined
@@ -138,7 +138,7 @@ export function startScene(canvas: HTMLCanvasElement) {
   const viewName=document.getElementById('viewname')!
   function framingDistance() {
     if (following) return specimenDistance(camera.position.clone().sub(controls.target).normalize())
-    return Math.max(12.6,19/camera.aspect)
+    return overview.distance(camera.fov,camera.aspect)
   }
   function stopOrbit() {
     controls.enableDamping=false
@@ -152,9 +152,9 @@ export function startScene(canvas: HTMLCanvasElement) {
     turnTo=undefined
     autoView=false
     controls.minDistance=2.2
-    controls.target.set(0,1,0)
+    controls.target.copy(overview.target)
     const distance=framingDistance()
-    camera.position.copy(controls.target).addScaledVector(direction,distance)
+    camera.position.copy(controls.target).addScaledVector(overview.direction,distance)
     controls.update()
     viewName.textContent='PERSPECTIVE'
   }
@@ -168,9 +168,9 @@ export function startScene(canvas: HTMLCanvasElement) {
     renderer.setSize(width,height,false)
     camera.aspect=width/height
     camera.updateProjectionMatrix()
+    controls.maxDistance=Math.max(24,overview.distance(camera.fov,camera.aspect))
     const distance = framingDistance()
     const offset = camera.position.clone().sub(controls.target)
-    controls.maxDistance = Math.max(24,19/camera.aspect)
     offset.setLength(T.MathUtils.clamp(offset.length()*distance/previousDistance,controls.minDistance,controls.maxDistance))
     camera.position.copy(controls.target).add(offset)
     controls.update()
@@ -186,16 +186,19 @@ export function startScene(canvas: HTMLCanvasElement) {
       sightLines(selected.slug),samples.length-allowHidden)
   }
   let interacting=false
+  let gestureSpecimen=selected
   const gestureDirection=new T.Vector3(), gestureEnd=new T.Vector3()
   controls.addEventListener('start',()=>{
     interacting=true
+    gestureSpecimen=selected
     gestureDirection.subVectors(camera.position,controls.target).normalize()
     search=undefined
     turnTo=undefined
   })
   controls.addEventListener('end',()=>{
     interacting=false
-    if (!following || !autoView) return
+    // A tap can refocus on a different animal before OrbitControls ends the gesture.
+    if (!following || !autoView || gestureSpecimen!==selected) return
     gestureEnd.subVectors(camera.position,controls.target).normalize()
     if (gestureEnd.dot(gestureDirection)<.99999) autoView=false
     else zoomRatio=controls.getDistance()/fitDistance(gestureEnd)
@@ -235,7 +238,6 @@ export function startScene(canvas: HTMLCanvasElement) {
     if (selected.photo) specimenImage.src=selected.photo
     else specimenImage.removeAttribute('src')
   }
-  canvas.addEventListener('webglcontextrestored',showPortrait)
   function select(index:number){
     selected=specimens[index]
     selector.selectedIndex=index
@@ -376,9 +378,23 @@ export function startScene(canvas: HTMLCanvasElement) {
   }
   function visibility(){
     previous=0
-    renderer.setAnimationLoop(document.hidden?null:frame)
+    renderer.setAnimationLoop(document.hidden || renderer.getContext().isContextLost() ? null : frame)
   }
   document.addEventListener('visibilitychange',visibility)
+  const live=viewport.querySelector<HTMLElement>('.hud strong')!
+  const online=document.querySelector<HTMLElement>('.online')!
+  const liveLabel=live.textContent, onlineLabel=online.textContent
+  canvas.addEventListener('webglcontextlost',()=>{
+    visibility()
+    live.textContent='描画を一時停止'
+    online.textContent='RENDERER OFFLINE'
+  })
+  canvas.addEventListener('webglcontextrestored',()=>{
+    live.textContent=liveLabel
+    online.textContent=onlineLabel
+    showPortrait()
+    visibility()
+  })
   visibility()
   lighting.addEventListener('change', applyLighting)
   lighting.disabled = false

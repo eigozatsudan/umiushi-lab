@@ -1,16 +1,28 @@
 import * as T from 'three'
 
-// Fit the posed bounds inside the middle 76% of each screen dimension.
-export function observationDistance(corners:T.Vector3[], direction:T.Vector3, fov:number, aspect:number) {
+// Fit the projected bounds with a margin on every edge of the frame.
+export function observationDistance(corners:T.Vector3[], direction:T.Vector3, fov:number, aspect:number, fraction=.76) {
   const right = new T.Vector3(direction.z,0,-direction.x).normalize()
   const up = new T.Vector3().crossVectors(direction,right)
-  const slope = .76*Math.tan(T.MathUtils.degToRad(fov/2))
+  const slope = fraction*Math.tan(T.MathUtils.degToRad(fov/2))
   let distance = 1.1
   for (const corner of corners) {
     const projection = Math.max(Math.abs(corner.dot(right))/aspect,Math.abs(corner.dot(up)))
     distance = Math.max(distance,corner.dot(direction)+projection/slope)
   }
   return distance
+}
+
+export function createOverviewFraming(tank:T.Group) {
+  const target=new T.Vector3(0,1,0)
+  const direction=new T.Vector3(.32,.34,1).normalize()
+  const {min,max}=new T.Box3().setFromObject(tank)
+  const corners:T.Vector3[]=[]
+  for (const x of [min.x,max.x]) for (const y of [min.y,max.y]) for (const z of [min.z,max.z]) {
+    corners.push(new T.Vector3(x,y,z).sub(target))
+  }
+  const distance=(fov:number,aspect:number)=>Math.max(12.6,observationDistance(corners,direction,fov,aspect,.96))
+  return {target,direction,distance}
 }
 
 // Each step tests one sightline. Yield between rays so a difficult angle search

@@ -28,7 +28,8 @@ export function createPortraitRenderer(renderer: T.WebGLRenderer, lights: T.Ligh
     if (gl.isContextLost()) return ''
     const model = specimen.clone()
     model.position.set(0,0,0)
-    model.rotation.set(0,0,0)
+    // Standardize the heading while keeping the surface drifter belly-up.
+    model.rotation.y = 0
     model.scale.setScalar(1)
     stage.add(model)
     const box = new T.Box3().setFromObject(model,true)

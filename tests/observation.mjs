@@ -1,16 +1,29 @@
 import assert from 'node:assert/strict'
-import {Group, Matrix4, PerspectiveCamera, Raycaster, Vector3} from 'three'
+import {Box3, Group, Matrix4, PerspectiveCamera, Raycaster, Vector3} from 'three'
 import {OBB} from 'three/addons/math/OBB.js'
 import {createAquarium} from '../src/aquarium.ts'
 import {createCrawl} from '../src/crawl.ts'
 import {createGroundHeight} from '../src/ground.ts'
-import {startObservationSearch, observationDistance} from '../src/observationView.ts'
+import {createOverviewFraming, startObservationSearch, observationDistance} from '../src/observationView.ts'
 import {createSightLines} from '../src/sightLines.ts'
 import {createSeaSlug} from '../src/seaSlug.ts'
 import {createSurfaceDrift} from '../src/surfaceDrift.ts'
 
 const aquarium=createAquarium()
 aquarium.tank.updateMatrixWorld(true)
+const overview=createOverviewFraming(aquarium.tank)
+const {min,max}=new Box3().setFromObject(aquarium.tank)
+for (const aspect of [.8,1.1,496/330,2.1,3.5]) {
+  const camera=new PerspectiveCamera(35,aspect,.1,80)
+  camera.position.copy(overview.target).addScaledVector(overview.direction,overview.distance(camera.fov,aspect))
+  camera.lookAt(overview.target)
+  camera.updateMatrixWorld()
+  for (const x of [min.x,max.x]) for (const y of [min.y,max.y]) for (const z of [min.z,max.z]) {
+    const corner=new Vector3(x,y,z).project(camera)
+    assert(Math.max(Math.abs(corner.x),Math.abs(corner.y))<=.961 && Math.abs(corner.z)<1,
+      `Tank overview clips a corner at aspect ${aspect}`)
+  }
+}
 const ray=new Raycaster()
 const point=new Vector3()
 const obstacles=[...aquarium.surfaces,...aquarium.seaweed.group.children]
