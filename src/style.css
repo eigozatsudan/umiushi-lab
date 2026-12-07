@@ -32,6 +32,21 @@
 
 #lighting{display:block;width:100%;min-height:40px;padding:4px 10px;font-weight:600;font-family:inherit;font-size:16px;color:#d9f5ef;background:#1b303b;border:1px solid #3a5360;border-radius:6px;cursor:pointer}
 #lighting:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+.lighting-shortcuts { display:none; }
+@media (max-width:780px), (orientation:landscape) and (max-width:1024px) and (max-height:520px) {
+  .lighting-shortcuts {
+    display:grid; grid-template-columns:auto repeat(3,minmax(0,1fr)); align-items:center;
+    gap:4px; padding:8px 12px; border-bottom:1px solid var(--border);
+  }
+  #lighting-label { margin-right:6px; font-size:12px; color:#a8bdc5; }
+  .lighting-shortcuts button { min-height:44px; padding:4px; font:inherit; font-size:14px; }
+  .lighting-shortcuts button[aria-pressed="true"] {
+    color:#10262a; background:var(--mint); border-color:var(--mint); font-weight:700;
+  }
+  .lighting-shortcuts button:focus-visible { outline:2px solid white; outline-offset:1px; }
+  .envgrid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .lighting-card { display:none; }
+}
 .viewport.night{background:radial-gradient(ellipse at 42% -15%,#375578,#203954 35%,#13283d 65%,#091726)}
 .viewport.night:before{opacity:.28}
 
@@ -101,18 +116,20 @@
   .viewer {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(188px, 27%);
-    grid-template-rows: 50px 1fr auto;
+    grid-template-rows: 50px auto 1fr auto;
     min-height: min(100dvh, 440px);
   }
   .viewer .bar { grid-column: 1 / -1; height: 50px; }
-  .viewport { grid-column: 1; grid-row: 2 / 4; height: auto; }
+  .viewport { grid-column: 1; grid-row: 2 / 5; height: auto; }
   .viewport canvas { position: absolute; inset: 0; }
-  .viewer .observation-controls { grid-column: 2; grid-row: 2; align-content: start; gap: 6px; padding: 8px 10px 4px; border-top: 0; }
+  .lighting-shortcuts { grid-column:2; grid-row:2; grid-template-columns:repeat(3,minmax(0,1fr)); padding:8px 10px; }
+  #lighting-label { grid-column:1 / -1; }
+  .viewer .observation-controls { grid-column: 2; grid-row: 3; align-content: start; gap: 6px; padding: 8px 10px 4px; border-top: 0; }
   .observation-controls .id { display: grid; gap: 4px; }
   #specimen-select { min-height: 40px; }
   .spec-actions button { padding: 6px 2px; font-size: 12px; line-height: 1.4; }
   #wake-status:not(:empty) { margin: 0; }
-  .viewer .actions { grid-column: 2; grid-row: 3; flex-wrap: wrap; gap: 4px; height: auto; padding: 5px 10px; }
+  .viewer .actions { grid-column: 2; grid-row: 4; flex-wrap: wrap; gap: 4px; height: auto; padding: 5px 10px; }
 }
 
 .view-tools { display:flex; gap:6px; }

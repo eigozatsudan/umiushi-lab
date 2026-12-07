@@ -1,5 +1,16 @@
 import * as T from 'three'
 
+export function keepWaterlineCameraAboveBase(camera:T.PerspectiveCamera, target:T.Vector3) {
+  if (camera.position.y>=camera.near) return
+  // Raise the eye along its orbit so zoom distance and horizontal bearing stay intact.
+  const offset=camera.position.clone().sub(target)
+  const orbit=new T.Spherical().setFromVector3(offset)
+  orbit.phi=Math.acos((camera.near-target.y)/orbit.radius)
+  camera.position.copy(target).add(offset.setFromSpherical(orbit))
+  camera.position.y=camera.near
+  camera.lookAt(target)
+}
+
 // Fit the projected bounds with a margin on every edge of the frame.
 export function observationDistance(corners:T.Vector3[], direction:T.Vector3, fov:number, aspect:number, fraction=.76) {
   const right = new T.Vector3(direction.z,0,-direction.x).normalize()

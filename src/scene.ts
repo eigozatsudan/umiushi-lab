@@ -2,7 +2,7 @@ import * as T from 'three'
 import {createGroundHeight} from './ground'
 import {createCrawl, createRestSchedule} from './crawl'
 import {onTankTap} from './tankTap'
-import {createOverviewFraming, startObservationSearch, observationDistance} from './observationView'
+import {createOverviewFraming, keepWaterlineCameraAboveBase, startObservationSearch, observationDistance} from './observationView'
 import {createSightLines} from './sightLines'
 import {createPortraitRenderer} from './portrait'
 import type {CaptureObservation} from './observationJournal'
@@ -30,6 +30,20 @@ export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): C
   const waterLight = createWaterLight(mobile.matches)
   const moonReflection = new T.Uniform(0)
   const lighting = document.querySelector<HTMLSelectElement>('#lighting')!
+  const shortcuts = document.querySelector<HTMLElement>('.lighting-shortcuts')!
+  const lightingButtons = Array.from(lighting.options,option=>{
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.value = option.value
+    button.textContent = option.text
+    button.onclick = ()=>{
+      if (lighting.value===button.value) return
+      lighting.value = button.value
+      applyLighting()
+    }
+    shortcuts.append(button)
+    return button
+  })
   const viewport = document.getElementById('viewport')!
   const room = createRoom()
   const aquarium=createAquarium()
@@ -41,6 +55,7 @@ export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): C
     const value = lighting.value
     const mode = value==='night' || value==='dusk' ? value : 'day'
     const preset = lightingPresets[mode]
+    for (const button of lightingButtons) button.setAttribute('aria-pressed',String(button.value===mode))
     ambient.color.setHex(preset.sky)
     ambient.groundColor.setHex(preset.ground)
     ambient.intensity = preset.ambient
@@ -137,6 +152,9 @@ export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): C
   const defaultPolarLimit=controls.maxPolarAngle
   const waterlineButton=document.querySelector<HTMLButtonElement>('#waterline')!
   let waterlineView=false
+  controls.addEventListener('change',()=>{
+    if (waterlineView) keepWaterlineCameraAboveBase(camera,controls.target)
+  })
   function applyQuality() {
     renderer.setPixelRatio(Math.min(devicePixelRatio,mobile.matches ? 1.5 : 2))
     particles.material.uniforms.pixelRatio.value=renderer.getPixelRatio()
@@ -272,6 +290,8 @@ export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): C
   let gestureSpecimen=selected
   const gestureDirection=new T.Vector3(), gestureEnd=new T.Vector3()
   controls.addEventListener('start',()=>{
+    // OrbitControls emits another start when a finger joins or leaves a pinch.
+    if (interacting) return
     interacting=true
     gestureSpecimen=selected
     gestureDirection.subVectors(camera.position,controls.target).normalize()

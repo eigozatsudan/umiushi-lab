@@ -8,6 +8,11 @@ type Observation = {
 
 export type CaptureObservation = () => Required<Omit<Observation,'image'>>
 
+function isReadableCard(card:Partial<Observation>|null):card is Observation {
+  return card?.image instanceof Blob && typeof card.specimen==='string' && typeof card.lighting==='string' &&
+    typeof card.time==='number' && Number.isFinite(new Date(card.time).getTime())
+}
+
 function openJournal(): Promise<IDBDatabase> {
   return new Promise((resolve,reject)=>{
     const request = indexedDB.open('umiushi-observations',1)
@@ -17,6 +22,20 @@ function openJournal(): Promise<IDBDatabase> {
   })
 }
 
+async function useCards<T>(mode:IDBTransactionMode, operation:(cards:IDBObjectStore)=>IDBRequest<T>):Promise<T> {
+  const db = await openJournal()
+  try {
+    const transaction = db.transaction('cards',mode)
+    const request = operation(transaction.objectStore('cards'))
+    return await new Promise<T>((resolve,reject)=>{
+      transaction.oncomplete = ()=>resolve(request.result)
+      transaction.onabort = ()=>reject(transaction.error)
+    })
+  } finally {
+    db.close()
+  }
+}
+
 export async function setupObservationJournal(canvas:HTMLCanvasElement, capture?:CaptureObservation) {
   const button = document.querySelector<HTMLButtonElement>('#capture')!
   const gallery = document.getElementById('observation-cards')!
@@ -24,7 +43,6 @@ export async function setupObservationJournal(canvas:HTMLCanvasElement, capture?
   const captureLabel = button.textContent
   let feedbackTimer = 0
   const formatter = new Intl.DateTimeFormat('ja-JP',{dateStyle:'medium',timeStyle:'short'})
-  let db:IDBDatabase|undefined
 
   function display(card:Observation) {
     // Older cards recorded the selection but not what the camera was showing.
@@ -57,26 +75,18 @@ export async function setupObservationJournal(canvas:HTMLCanvasElement, capture?
   }
 
   try {
-    db = await openJournal()
-    const read = db.transaction('cards')
-    const records = read.objectStore('cards').getAll()
-    await new Promise<void>((resolve,reject)=>{
-      read.oncomplete = ()=>resolve()
-      read.onabort = ()=>reject(read.error)
-    })
-    for (const card of records.result) display(card)
-    if (records.result.length) status.textContent = ''
+    const records = await useCards('readonly',cards=>cards.getAll())
+    const cards = records.filter(isReadableCard)
+    for (const card of cards) display(card)
+    const skipped = records.length-cards.length
+    if (skipped) status.textContent = skipped+'件の観察カードを読み込めませんでした。'
+    else if (cards.length) status.textContent = ''
     else if (!capture) status.textContent = '保存された観察カードはありません。'
   } catch {
-    db = undefined
-    status.textContent = capture ? 'このブラウザでは、撮影したカードはページを閉じるまで表示されます。'
-      : '保存された観察カードを読み込めませんでした。'
+    status.textContent = '保存された観察カードを読み込めませんでした。'
   }
 
-  if (!capture) {
-    db?.close()
-    return
-  }
+  if (!capture) return
   button.disabled = false
   button.onclick = async ()=>{
     window.clearTimeout(feedbackTimer)
@@ -96,13 +106,7 @@ export async function setupObservationJournal(canvas:HTMLCanvasElement, capture?
       const card = {...metadata,image}
       display(card)
       try {
-        if (!db) throw new Error('Storage unavailable')
-        const write = db.transaction('cards','readwrite')
-        write.objectStore('cards').add(card)
-        await new Promise<void>((resolve,reject)=>{
-          write.oncomplete = ()=>resolve()
-          write.onabort = ()=>reject(write.error)
-        })
+        await useCards('readwrite',cards=>cards.add(card))
         status.textContent = '観察カードをこの端末に保存しました。'
         button.textContent = '✓ 保存しました'
         button.classList.add('saved')

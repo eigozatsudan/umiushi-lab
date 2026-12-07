@@ -4,7 +4,7 @@ import {OBB} from 'three/addons/math/OBB.js'
 import {createAquarium} from '../src/aquarium.ts'
 import {createCrawl} from '../src/crawl.ts'
 import {createGroundHeight} from '../src/ground.ts'
-import {createOverviewFraming, startObservationSearch, observationDistance} from '../src/observationView.ts'
+import {createOverviewFraming, keepWaterlineCameraAboveBase, startObservationSearch, observationDistance} from '../src/observationView.ts'
 import {createSightLines} from '../src/sightLines.ts'
 import {createSeaSlug} from '../src/seaSlug.ts'
 import {createSurfaceDrift} from '../src/surfaceDrift.ts'
@@ -12,6 +12,22 @@ import {createSurfaceDrift} from '../src/surfaceDrift.ts'
 const aquarium=createAquarium()
 aquarium.tank.updateMatrixWorld(true)
 const overview=createOverviewFraming(aquarium.tank)
+// Zooming out from below the swimmer must preserve the orbit above the tank base.
+const waterlineCamera=new PerspectiveCamera(35,1.4,.1,80)
+const swimmerTarget=new Vector3(2,2.3,-1)
+const bearing=new Vector3(.6,-.36,.8).normalize()
+for (const distance of [3.6,12,24]) {
+  const original=swimmerTarget.clone().addScaledVector(bearing,distance)
+  waterlineCamera.position.copy(original)
+  waterlineCamera.lookAt(swimmerTarget)
+  keepWaterlineCameraAboveBase(waterlineCamera,swimmerTarget)
+  const offset=waterlineCamera.position.clone().sub(swimmerTarget)
+  assert(waterlineCamera.position.y>=waterlineCamera.near)
+  assert(Math.abs(offset.length()-distance)<1e-9)
+  assert(Math.abs(Math.atan2(offset.x,offset.z)-Math.atan2(bearing.x,bearing.z))<1e-9)
+  assert(waterlineCamera.getWorldDirection(new Vector3()).dot(offset.normalize())<-.999999)
+  if (original.y>=waterlineCamera.near) assert(waterlineCamera.position.equals(original))
+}
 const {min,max}=new Box3().setFromObject(aquarium.tank)
 for (const aspect of [.8,1.1,496/330,2.1,3.5]) {
   const camera=new PerspectiveCamera(35,aspect,.1,80)
