@@ -184,11 +184,13 @@ for (const plant of aquarium.seaweed.group.children) {
 }
 for (let i=0;i<24;i++) {
   aquarium.seaweed.advance(.4)
-  for (const plant of aquarium.seaweed.group.children) {
+  for (const [index,plant] of aquarium.seaweed.group.children.entries()) {
     const geometry=plant.geometry
     for (let j=0;j<geometry.attributes.position.count;j++) {
       plant.getVertexPosition(j,point)
       assert(geometry.boundingBox.containsPoint(point) && geometry.boundingSphere.containsPoint(point))
+      point.add(plant.position)
+      assert(aquarium.seaweed.canopies[index].every(plane=>plane.distanceToPoint(point)<1e-6))
     }
   }
 }

@@ -6,6 +6,26 @@ export const seaweedBeds = [
   [-3.75,-2.02,2.32],
 ]
 
+// Each vertical plane bounds the complete sway of a clump in one direction.
+// The two morph weights are cos(t) and sin(t), so their largest combined
+// displacement along the normal is the length of the two projections.
+function canopyPlanes(mesh:T.Mesh) {
+  const rest=mesh.geometry.getAttribute('position')
+  const [a,b]=mesh.geometry.morphAttributes.position!
+  return Array.from({length:16},(_,i)=>{
+    const angle=i*2*Math.PI/16
+    const normal=new T.Vector3(Math.cos(angle),0,Math.sin(angle))
+    let limit=-Infinity
+    for (let j=0;j<rest.count;j++) {
+      const mid=normal.x*rest.getX(j)+normal.z*rest.getZ(j)
+      const waveA=normal.x*a.getX(j)+normal.z*a.getZ(j)
+      const waveB=normal.x*b.getX(j)+normal.z*b.getZ(j)
+      limit=Math.max(limit,mid+Math.hypot(waveA,waveB))
+    }
+    return new T.Plane(normal,-(normal.dot(mesh.position)+limit))
+  })
+}
+
 function bladeTexture() {
   const width = 96, height = 192
   const pixels = new Uint8Array(width*height*4)
@@ -210,5 +230,5 @@ export function createSeaweed(surfaces: T.Mesh[], random: () => number) {
     }
   }
   advance(0)
-  return {group,advance}
+  return {group,advance,canopies:clumps.map(({mesh})=>canopyPlanes(mesh))}
 }

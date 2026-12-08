@@ -504,7 +504,7 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
     for (const point of points) {
       const distance=(s:Specimen)=>Math.hypot(s.slug.position.x-point.x,s.slug.position.z-point.z)
       for (const eater of eaters.sort((a,b)=>distance(a)-distance(b))) {
-        const meal=createSpongeMeal(eater.slug,point,heightAt,groundResidents)
+        const meal=createSpongeMeal(eater.slug,point,heightAt,groundResidents,aquarium.seaweed.canopies)
         if (!sponge || !meal.waiting) {
           sponge?.meal.dispose()
           sponge={eater,meal}
@@ -580,7 +580,6 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
       if (tracked) movement.copy(tracked.slug.position)
       const anchor=selected?.crawl && ground.includes(selected.crawl) ? selected.crawl : addedCrawler ?? ground[0]
       spaceCrawlers(ground,anchor)
-      sponge?.meal.resetPatrol()
       for (const specimen of specimens) {
         if (!specimen.crawl) continue
         specimen.slug.scale.setScalar(groundScale)

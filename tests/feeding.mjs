@@ -10,9 +10,9 @@ import {createSurfaceDrift} from '../src/surfaceDrift.ts'
 
 const aquarium=createAquarium(), ground=createGroundHeight(aquarium.surfaces)
 const tank=new Group()
-function feedOnRock(start,point,occupied) {
+function feedOnRock(start,point,occupied,{editRoster=false,growAtBend=false}={}) {
   const model=createSeaSlug(), slug=model.slug
-  const crawl=createCrawl(slug,aquarium,start,60,false,.45)
+  const crawl=createCrawl(slug,aquarium,start,60,false,growAtBend ? .40 : .45)
   crawl.advance(0)
   const patrols=[]
   const neighbours=occupied.map((slot,i)=>{
@@ -22,11 +22,13 @@ function feedOnRock(start,point,occupied) {
     patrols.push(patrol)
     return resident.slug
   })
-  const home=slug.position.clone(), homeHeading=slug.rotation.y
+  const home=slug.position.clone()
+  let homeHeading=slug.rotation.y
   const residents=[slug,...neighbours]
-  const meal=createSpongeMeal(slug,point,ground,residents)
+  const meal=createSpongeMeal(slug,point,ground,residents,aquarium.seaweed.canopies)
   tank.add(meal.food)
   let bites=0, contacts=0
+  let addedWhileEating=false, resizedOnReturn=false
   for (let tick=0;tick<2400 && meal.stage!=='finished';tick++) {
     // The neighbour rests across the food before continuing along its own circuit.
     if (occupied.length && tick===200) {
@@ -46,8 +48,35 @@ function feedOnRock(start,point,occupied) {
       }
     }
     const before=slug.position.clone()
+    if (growAtBend && tick===51) slug.scale.setScalar(.45)
+    if (editRoster && !addedWhileEating && contacts===3) {
+      const added=new Group()
+      createCrawl(added,aquarium,.78,60,false,.45).advance(0)
+      residents.push(added)
+      // Re-spacing writes the patrol pose into the mesh before the zero-time meal update.
+      crawl.setProgress(start+.02)
+      crawl.advance(0)
+      home.copy(slug.position)
+      homeHeading=slug.rotation.y
+      meal.advance(0,home,homeHeading)
+      assert(Math.hypot(slug.position.x-before.x,slug.position.z-before.z)<1e-9)
+      assert.equal(meal.stage,'eating')
+      addedWhileEating=true
+    }
+    if (editRoster && !resizedOnReturn && meal.stage==='returning') {
+      slug.scale.setScalar(.40)
+      crawl.advance(0)
+      meal.advance(0,slug.position,slug.rotation.y)
+      assert(Math.hypot(slug.position.x-before.x,slug.position.z-before.z)<1e-9)
+      assert.equal(meal.stage,'returning')
+      resizedOnReturn=true
+    }
     meal.advance(.05,home,homeHeading)
     assert(Math.hypot(slug.position.x-before.x,slug.position.z-before.z)<.035,'Ground feeder teleported')
+    for (const canopy of aquarium.seaweed.canopies) {
+      assert(canopy.some(plane=>plane.distanceToPoint(slug.position)>slug.userData.crawlRadius*slug.scale.x),
+        'The feeder crossed a swaying canopy')
+    }
     for (const other of neighbours) {
       assert(Math.hypot(other.position.x-slug.position.x,other.position.z-slug.position.z)>1.30,
         'Feeder crossed an occupied patrol position')
@@ -79,11 +108,13 @@ function feedOnRock(start,point,occupied) {
   assert.equal(meal.stage,'finished','Feeder must eat and return: '+JSON.stringify({start,point,occupied,bites,stage:meal.stage}))
   assert.equal(bites,5)
   assert(contacts>=95)
+  if (editRoster) assert(addedWhileEating && resizedOnReturn)
   assert(Math.hypot(slug.position.x-home.x,slug.position.z-home.z)<.01)
   meal.dispose()
   assert.equal(tank.children.length,0)
 }
-feedOnRock(.5,new Vector3(3.6,0,-1.2),[])
+feedOnRock(.5,new Vector3(3.6,0,-1.2),[],{editRoster:true})
+feedOnRock(.36,aquarium.centerRock.position,[],{growAtBend:true})
 feedOnRock(5/6,aquarium.centerRock.position,Array.from({length:7},(_,i)=>(5/6+(i+1)/8)%1))
 
 // When the mouth cannot reach a patch from any angle, release the patrol and allow re-placement.

@@ -1,9 +1,15 @@
-import {Vector3, type Group} from 'three'
+import {Vector3, type Group, type Plane} from 'three'
+import {residentCrawlScale} from './crawl.ts'
 
 // Horizontal envelopes include a posed mantle and projecting appendages, even while turning.
 const eaterRadius=1.70
-function residentRadius(resident:Group) {
-  return resident.scale.x*(resident.userData.crawlRadius ?? 1.85)
+const fullCrawlScale=residentCrawlScale(1)
+function residentRadius(resident:Group,scale=resident.scale.x) {
+  return scale*(resident.userData.crawlRadius ?? 1.85)
+}
+function canopyClearance(eater:Group) {
+  // A roster edit can restore the feeder's full size anywhere along this path.
+  return residentRadius(eater,Math.max(eater.scale.x,fullCrawlScale))
 }
 function clearsDisk(from:Vector3,to:Vector3,center:Vector3,radius:number) {
   const dx=to.x-from.x, dz=to.z-from.z, lengthSq=dx*dx+dz*dz
@@ -14,13 +20,27 @@ function clearsDisk(from:Vector3,to:Vector3,center:Vector3,radius:number) {
   const t=lengthSq ? Math.min(1,-dot/lengthSq) : 0
   return (x+t*dx)**2+(z+t*dz)**2>=radius*radius
 }
-export function clearFeedingPath(from:Vector3,to:Vector3,eater:Group,others:Group[]) {
+// Clip the travel segment against the canopy enlarged by the feeder's radius.
+function crossesCanopy(from:Vector3,to:Vector3,planes:Plane[],radius:number) {
+  let enter=0, leave=1
+  for (const plane of planes) {
+    const a=plane.distanceToPoint(from)-radius, b=plane.distanceToPoint(to)-radius
+    if (a>0 && b>0) return false
+    if (a>0) enter=Math.max(enter,a/(a-b))
+    if (b>0) leave=Math.min(leave,a/(a-b))
+    if (enter>leave) return false
+  }
+  return true
+}
+
+export function clearFeedingPath(from:Vector3,to:Vector3,eater:Group,others:Group[],canopies:Plane[][]=[]) {
   for (const other of others) {
     if (other===eater) continue
     const clearance=eaterRadius*eater.scale.x+residentRadius(other)
     if (!clearsDisk(from,to,other.position,clearance)) return false
   }
-  return true
+  const clearance=canopyClearance(eater)
+  return !canopies.some(planes=>crossesCanopy(from,to,planes,clearance))
 }
 
 export function canPassFeeder(from:Vector3,to:Vector3,resident:Group,eater:Group) {
@@ -45,14 +65,25 @@ export function canEnterLane(from:Vector3,to:Vector3,resident:Group,eater:Group,
 
 export type FeedingSeat={point:Vector3, heading:number, cost:number}
 
-export function findFeedingRoute(start:Vector3,seats:FeedingSeat[],eater:Group,others:Group[]) {
+export function findFeedingRoute(start:Vector3,seats:FeedingSeat[],eater:Group,others:Group[],canopies:Plane[][]=[]) {
   const margin=eaterRadius*eater.scale.x
   const inside=(p:Vector3)=>Math.abs(p.x)<=4.49-margin && Math.abs(p.z)<=2.74-margin
-  const clear=(a:Vector3,b:Vector3)=>clearFeedingPath(a,b,eater,others)
+  const clear=(a:Vector3,b:Vector3)=>clearFeedingPath(a,b,eater,others,canopies)
   const distance=(a:Vector3,b:Vector3)=>Math.hypot(a.x-b.x,a.z-b.z)
   const goals=seats.filter(s=>inside(s.point) && clear(s.point,s.point))
   if (!goals.length) return
   const nodes=[start]
+  // Adjacent offset planes meet at a corner the feeder can turn around.
+  const clearance=canopyClearance(eater)+.01
+  for (const planes of canopies) {
+    for (const [i,a] of planes.entries()) {
+      const b=planes[(i+1)%planes.length]
+      const da=clearance-a.constant, db=clearance-b.constant
+      const det=a.normal.x*b.normal.z-a.normal.z*b.normal.x
+      const corner=new Vector3((da*b.normal.z-db*a.normal.z)/det,0,(db*a.normal.x-da*b.normal.x)/det)
+      if (inside(corner) && clear(corner,corner)) nodes.push(corner)
+    }
+  }
   // The octagon's edges pass outside each occupied disk.
   for (const other of others) {
     if (other===eater) continue

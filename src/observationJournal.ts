@@ -101,7 +101,9 @@ export function setupObservationJournal(canvas:HTMLCanvasElement, capture?:Captu
   const photoScale=document.querySelector<HTMLButtonElement>('#photo-scale')!
   const photoTitle=document.getElementById('photo-title')!
   const photoDetails=document.getElementById('photo-details')!
-  preview.addEventListener('close',()=>fullPhoto.removeAttribute('src'))
+  preview.addEventListener('close',()=>{
+    if (!preview.open) fullPhoto.removeAttribute('src')
+  })
   function updatePhotoScale() {
     if (!preview.open) return
     photoScale.hidden=!preview.classList.contains('original-size') &&

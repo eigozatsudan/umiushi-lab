@@ -54,6 +54,24 @@ try {
   const all=await titles.allTextContents()
   assert.equal(all.length,58)
   assert.equal(new Set(all.slice(0,54)).size,54,'Paging across equal timestamps must preserve every card once')
+  // Open the next card before the browser delivers the first dialog's close event.
+  const reopened=await page.evaluate(async ()=>{
+    const dialog=document.querySelector('#journal-photo')
+    const [first,second]=document.querySelectorAll('.enlarge-photo')
+    const closed=()=>new Promise(resolve=>dialog.addEventListener('close',resolve,{once:true}))
+    first.click()
+    const firstClose=closed()
+    dialog.close()
+    second.click()
+    await firstClose
+    const source=dialog.querySelector('img').getAttribute('src')
+    const secondClose=closed()
+    dialog.close()
+    await secondClose
+    return {source,expected:second.querySelector('img').src,closed:dialog.querySelector('img').hasAttribute('src')}
+  })
+  assert.equal(reopened.source,reopened.expected)
+  assert.equal(reopened.closed,false)
   // Same-second photos remain distinguishable in a screen reader's button list.
   const saved=page.locator('#observation-cards figure[data-time="-1000"]')
   const time=await saved.first().locator('time').textContent()
