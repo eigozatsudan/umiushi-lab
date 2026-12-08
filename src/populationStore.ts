@@ -1,7 +1,7 @@
-import {species, type Species} from './species'
+import {populationLimit, species, type Species} from './species'
 import {highestObservedNumber} from './observationJournal'
 
-export const populationLimit=12
+export {populationLimit}
 export type Resident={kind:Species, number:number}
 export type PopulationEdit={kind:Species, delta:1|-1, selected?:number}
 type Population={residents:Resident[], lastNumber:number}
@@ -35,7 +35,7 @@ function applyEdit(state:Population,{kind,delta,selected}:PopulationEdit) {
 // IndexedDB serializes read/write transactions on this store across tabs.
 function transact(db:IDBDatabase,edit?:PopulationEdit,seed?:Population) {
   return new Promise<Population|undefined>((resolve,reject)=>{
-    const tx=db.transaction('population','readwrite')
+    const tx=db.transaction('population',edit ? 'readwrite' : 'readonly')
     const store=tx.objectStore('population')
     const read=store.get('tank')
     let state:Population|undefined
@@ -61,6 +61,8 @@ export async function readPopulation(edit?:PopulationEdit):Promise<Resident[]> {
     let state=await transact(db,edit)
     if (!state) {
       const residents=initialResidents()
+      // Viewing a legacy tank doesn't allocate IDs or require reading its journal.
+      if (!edit) return residents
       // Older rosters only kept living animals. Their journal may still identify removed ones.
       const lastNumber=Math.max(initialKinds.length,await highestObservedNumber(),...residents.map(({number})=>number))
       state=await transact(db,edit,{residents,lastNumber})

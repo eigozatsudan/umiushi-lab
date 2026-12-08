@@ -2,6 +2,34 @@ import * as T from 'three'
 
 import type {createAquarium} from './aquarium'
 
+// Reserve enough of the circuit for the widest mantle and projecting feelers,
+// including at the bends. Leave part of the circuit free for movement at capacity.
+const uncrowdedGap=.09
+function minimumCrawlGap(count:number) {
+  return Math.min(uncrowdedGap,.96/Math.max(1,count))
+}
+
+export function residentCrawlScale(count:number) {
+  return .45*(minimumCrawlGap(count)/uncrowdedGap)
+}
+
+type Crawler=ReturnType<typeof createCrawl>
+
+export function spaceCrawlers(crawlers:Crawler[],anchor:Crawler) {
+  const origin=anchor.progress
+  const ahead=crawlers.filter(crawl=>crawl!==anchor)
+    .map(crawl=>({crawl,offset:T.MathUtils.euclideanModulo(crawl.progress-origin,1)}))
+    .sort((a,b)=>a.offset-b.offset)
+  const gap=minimumCrawlGap(crawlers.length)
+  let previous=0
+  for (const [i,{crawl,offset}] of ahead.entries()) {
+    // Keep room for the remaining animals and the wrap back to the anchor.
+    const next=T.MathUtils.clamp(offset,previous+gap,1-(ahead.length-i)*gap)
+    if (Math.abs(next-offset)>1e-12) crawl.setProgress((origin+next)%1)
+    previous=next
+  }
+}
+
 export function createRestSchedule(count: number) {
   const delays: number[] = []
   let delay = T.MathUtils.randFloat(2, 5)
@@ -72,13 +100,17 @@ export function createCrawl(slug: T.Group, aquarium: ReturnType<typeof createAqu
     const gap = leaderProgress === undefined ? length : ((leaderProgress-distance/length+1)%1)*length
     // Leave enough room for a full tank to keep circulating at its average spacing.
     const spacing = length / Math.max(1,crawlerCount)
-    const pace = T.MathUtils.smoothstep(gap, Math.min(3.48*scale,.88*spacing), Math.min(4.14*scale,.98*spacing))
+    const stop = Math.min(3.48*slug.scale.x,minimumCrawlGap(crawlerCount)*length)
+    const pace = T.MathUtils.smoothstep(gap,stop,Math.min(4.14*slug.scale.x,.99*spacing))
+    let roomToMove = leaderProgress===undefined ? Infinity : Math.max(0,gap-stop)
     let remaining = seconds
     while (remaining > 0) {
       const step = Math.min(remaining, duration-boutTime)
       const effort = activityAt(boutTime + step/2)
       const pulse = Math.sin((elapsed + step/2) * .8)
-      distance = (distance + step * pace * effort * (.0575 + .01 * pulse + .15 * swimAmount())) % length
+      const travel=Math.min(roomToMove,step * pace * effort * (.0575 + .01 * pulse + .15 * swimAmount()))
+      distance = (distance + travel) % length
+      roomToMove-=travel
       elapsed += step
       boutTime += step
       remaining -= step
@@ -101,5 +133,6 @@ export function createCrawl(slug: T.Group, aquarium: ReturnType<typeof createAqu
     slug.rotation.y = Math.atan2(-tangent.z, tangent.x)
     return pace * activityAt(boutTime)
   }
-  return {advance, wake, get swim() { return swimAmount() }, get stroke() { return strokeAmount() }, get progress() { return distance / length }}
+  return {advance, wake, setProgress(progress:number) { distance=progress*length },
+    get swim() { return swimAmount() }, get stroke() { return strokeAmount() }, get progress() { return distance / length }}
 }

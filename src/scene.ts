@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {createGroundHeight} from './ground'
-import {createCrawl, createRestSchedule} from './crawl'
+import {createCrawl, createRestSchedule, residentCrawlScale, spaceCrawlers} from './crawl'
 import {onTankTap} from './tankTap'
 import {createOverviewFraming, createViewZoom, keepCameraAboveGround, startObservationSearch, observationDistance} from './observationView'
 import {createSightLines} from './sightLines'
@@ -64,7 +64,8 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
   const viewport = document.getElementById('viewport')!
   const viewer = viewport.parentElement!
   const room = createRoom()
-  const aquarium=createAquarium()
+  const surfaceSwimmers:T.Group[]=[]
+  const aquarium=createAquarium(surfaceSwimmers)
   const roomBackground = new T.Color()
   const inspectionLight = new T.PointLight(0xffe6b8,0,2.2)
   const tapHint = document.getElementById('tap-hint')!
@@ -129,6 +130,7 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
   const residents=await readPopulation().catch(initialResidents)
   const start=Math.random()
   const groundCount=residents.filter(({kind})=>kind!=='dragon').length
+  let groundScale=residentCrawlScale(groundCount)
   const surfaceCount=residents.length-groundCount
   const initialRests=createRestSchedule(groundCount)
   let groundIndex=0, surfaceIndex=0, surfaceTime=0
@@ -143,7 +145,7 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
       if (part.material instanceof T.MeshStandardMaterial) addMoonReflection(part.material,moonReflection)
     })
     const drift=kind==='dragon' ? createSurfaceDrift(slug,position,surfaceTime) : undefined
-    const crawl=drift ? undefined : createCrawl(slug,aquarium,position,rest,info.swims,.45)
+    const crawl=drift ? undefined : createCrawl(slug,aquarium,position,rest,info.swims,groundScale)
     const phase=position*2*Math.PI
     crawl?.advance(0)
     model.poseBody(phase,.08)
@@ -161,7 +163,6 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
     return createSpecimen(kind,number,position,initialRests[groundIndex++])
   })
   type Specimen=ReturnType<typeof createSpecimen>
-  const water=aquarium.waterSurface.material.uniforms
   function surfaceSwimmer() {
     return selected?.drift ? selected : specimens.find(specimen=>specimen.drift)
   }
@@ -169,11 +170,13 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
   const leaders=new Map<Crawl,Crawl>()
   const roots:T.Group[]=[]
   function updateRoster() {
+    surfaceSwimmers.splice(0,surfaceSwimmers.length,...specimens.filter(specimen=>specimen.drift).map(specimen=>specimen.slug))
     roots.splice(0,roots.length,...specimens.map(specimen=>specimen.slug))
     selector.replaceChildren(...specimens.map(({id,info})=>new Option(id+'　'+info.name,id)))
     const crawlers=specimens.flatMap(({crawl})=>crawl ? [crawl] : []).sort((a,b)=>a.progress-b.progress)
     leaders.clear()
     if (crawlers.length>1) crawlers.forEach((crawl,i)=>leaders.set(crawl,crawlers[(i+1)%crawlers.length]))
+    return crawlers
   }
   updateRoster()
   scene.add(tank,...roots,room.group)
@@ -405,11 +408,6 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
   function renderView(time:number) {
     inspectionLight.intensity=2.4*T.MathUtils.clamp((lightUntil-time)/1000,0,1)
     moonReflection.value=lighting.value==='night' ? 1 : 0
-    const swimmer=surfaceSwimmer()?.slug
-    if (swimmer) {
-      water.swimmer.value.copy(swimmer.position)
-      water.heading.value.set(Math.cos(swimmer.rotation.y),-Math.sin(swimmer.rotation.y))
-    } else water.swimmer.value.set(0,0,0)
     updateMarker(time)
     room.updateView(camera)
     renderer.render(scene,camera)
@@ -463,6 +461,9 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
   setupPopulationEditor(specimens,()=>selected?.number,saved=>{
     if (saved.length===specimens.length && saved.every(({kind,number},i)=>
       specimens[i].kind===kind && specimens[i].number===number)) return
+    const previousScale=groundScale
+    groundScale=residentCrawlScale(saved.filter(resident=>resident.kind!=='dragon').length)
+    let addedCrawler:Crawl|undefined
     for (const specimen of specimens.slice()) {
       if (saved.some(({number,kind})=>number===specimen.number && kind===specimen.kind)) continue
       specimens.splice(specimens.indexOf(specimen),1)
@@ -474,10 +475,27 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
         ? freeSurfaceOffset(start,specimens.flatMap(({drift})=>drift ? [drift.offset] : []),populationLimit)
         : openPosition(specimens.flatMap(({crawl})=>crawl ? [crawl.progress] : []))
       const added=createSpecimen(kind,number,position)
+      if (added.crawl) addedCrawler=added.crawl
       specimens.push(added)
       scene.add(added.slug)
     }
-    updateRoster()
+    const ground=updateRoster()
+    if (ground.length && (addedCrawler || groundScale!==previousScale)) {
+      const tracked=following && selected?.crawl && ground.includes(selected.crawl) ? selected : undefined
+      if (tracked) movement.copy(tracked.slug.position)
+      const anchor=selected?.crawl && ground.includes(selected.crawl) ? selected.crawl : addedCrawler ?? ground[0]
+      spaceCrawlers(ground,anchor)
+      for (const specimen of specimens) {
+        if (!specimen.crawl) continue
+        specimen.slug.scale.setScalar(groundScale)
+        updatePose(specimen,0)
+      }
+      if (tracked) {
+        movement.subVectors(tracked.slug.position,movement)
+        camera.position.add(movement)
+        controls.target.add(movement)
+      }
+    }
     search=undefined
     turnTo=undefined
     checkViewIn=0
@@ -584,6 +602,20 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
     controls.target.lerp(targetCenter.copy(selected.slug.position).add(centerOffset),blend)
     camera.position.copy(controls.target).addScaledVector(viewOffset,T.MathUtils.lerp(distance,specimenDistance(viewOffset),blend))
   }
+  function updatePose(specimen:Specimen,seconds:number) {
+    let activity=0, swim=0, stroke=0
+    if(specimen.drift){
+      activity=specimen.drift.advance(seconds,reduced.matches)
+    }else if(specimen.crawl){
+      const leader=leaders.get(specimen.crawl)
+      activity=specimen.crawl.advance(seconds,leader?.progress,allowAutomaticStart,leaders.size)
+      swim=specimen.crawl.swim
+      stroke=specimen.crawl.stroke
+    }
+    if(!reduced.matches) specimen.phase=(specimen.phase+seconds*(.28+.52*activity+1.35*stroke))%(2*Math.PI)
+    specimen.poseBody(specimen.phase,reduced.matches ? .08 : .08+.92*Math.max(activity,stroke),specimen.drift?.crossflow)
+    if(specimen.crawl) specimen.settleOnGround(heightAt,swim)
+  }
   let previous=0
   function frame(time:number){
     if(time-previous < (mobile.matches?32:15))return
@@ -593,20 +625,7 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
     timeSinceStart+=seconds
     surfaceTime+=seconds
     if (following && selected) movement.copy(selected.slug.position)
-    for(const specimen of specimens){
-      let activity=0, swim=0, stroke=0
-      if(specimen.drift){
-        activity=specimen.drift.advance(seconds,reduced.matches)
-      }else if(specimen.crawl){
-        const leader=leaders.get(specimen.crawl)
-        activity=specimen.crawl.advance(seconds,leader?.progress,allowAutomaticStart,leaders.size)
-        swim=specimen.crawl.swim
-        stroke=specimen.crawl.stroke
-      }
-      if(!reduced.matches) specimen.phase=(specimen.phase+seconds*(.28+.52*activity+1.35*stroke))%(2*Math.PI)
-      specimen.poseBody(specimen.phase,reduced.matches ? .08 : .08+.92*Math.max(activity,stroke),specimen.drift?.crossflow)
-      if(specimen.crawl) specimen.settleOnGround(heightAt,swim)
-    }
+    for(const specimen of specimens) updatePose(specimen,seconds)
     if(following && selected){
       movement.subVectors(selected.slug.position,movement)
       camera.position.add(movement)

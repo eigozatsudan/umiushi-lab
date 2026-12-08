@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {createSubstrate} from './substrate.ts'
 import {createSeaweed} from './seaweed.ts'
+import {populationLimit} from './species.ts'
 
 // Both the glass outline and the water's meniscus contribute a bright line at the far rim.
 const rimShader = `
@@ -11,15 +12,17 @@ const rimShader = `
   }
 `
 
-function createWaterSurface(waterlineView:T.Uniform<number>) {
-  const swimmer = new T.Vector3()
-  const heading = new T.Vector2(1,0)
+function createWaterSurface(waterlineView:T.Uniform<number>, swimmers:T.Group[]) {
+  const positions = Array.from({length:populationLimit},()=>new T.Vector3())
+  const headings = Array.from({length:populationLimit},()=>new T.Vector2())
   const frameSize = new T.Vector2()
   const material = new T.ShaderMaterial({
     transparent:true, depthWrite:false, side:T.DoubleSide,
     forceSinglePass:true,
+    defines:{MAX_SWIMMERS:populationLimit},
     uniforms:{
-      phase:{value:0}, tint:{value:new T.Color()}, swimmer:{value:swimmer}, heading:{value:heading}, waterlineView,
+      phase:{value:0}, tint:{value:new T.Color()}, swimmerCount:{value:0},
+      positions:{value:positions}, headings:{value:headings}, waterlineView,
       background:{value:null as T.FramebufferTexture|null}, frameSize:{value:frameSize}, refractStrength:{value:0},
     },
     vertexShader:`
@@ -33,8 +36,9 @@ function createWaterSurface(waterlineView:T.Uniform<number>) {
       ${rimShader}
       varying vec3 surface;
       uniform float phase;
-      uniform vec3 tint, swimmer;
-      uniform vec2 heading, frameSize;
+      uniform vec3 tint, positions[MAX_SWIMMERS];
+      uniform vec2 frameSize, headings[MAX_SWIMMERS];
+      uniform int swimmerCount;
       uniform sampler2D background;
       uniform float refractStrength;
       void main() {
@@ -50,19 +54,26 @@ function createWaterSurface(waterlineView:T.Uniform<number>) {
         vec2 rim = vec2(4.49,2.74)-abs(p);
         float edge = min(rim.x,rim.y);
         float meniscus = (1.0-smoothstep(.009,.026+fwidth(edge),edge))*rimVisibility(p);
-        vec2 delta = p-swimmer.xz;
-        vec2 local = vec2(dot(delta,heading),dot(delta,vec2(-heading.y,heading.x)));
-        float radius = length(local*vec2(.92,1.4));
-        float angle = atan(local.y,local.x+.00001);
-        float wave = 22.0*radius-3.2*phase+.7*sin(2.0*angle+.5*phase);
-        float nearSurface = 1.0-smoothstep(.12,.52,surface.y-swimmer.y);
-        float wake = nearSurface*smoothstep(.32,.54,radius)*(1.0-smoothstep(.65,1.25,radius));
-        float crest = pow(.5+.5*cos(wave),5.0)*(.55+.45*sin(angle-.4*phase));
-        gl_FragColor = vec4(tint, .025 + grazing*.10 + .26*glint + .44*meniscus + .22*wake*crest);
+        float crests = 0.0;
+        vec2 wakeOffset = vec2(0.0);
+        for (int i=0; i<swimmerCount; i++) {
+          vec2 delta = p-positions[i].xz;
+          float nearSurface = 1.0-smoothstep(.12,.52,surface.y-positions[i].y);
+          if (nearSurface==0.0 || dot(delta,delta)>1.85) continue;
+          vec2 heading = headings[i];
+          vec2 local = vec2(dot(delta,heading),dot(delta,vec2(-heading.y,heading.x)));
+          float radius = length(local*vec2(.92,1.4));
+          float angle = atan(local.y,local.x+.00001);
+          float wave = 22.0*radius-3.2*phase+.7*sin(2.0*angle+.5*phase);
+          float wake = nearSurface*smoothstep(.32,.54,radius)*(1.0-smoothstep(.65,1.25,radius));
+          crests += wake*pow(.5+.5*cos(wave),5.0)*(.55+.45*sin(angle-.4*phase));
+          wakeOffset += delta/max(length(delta),.0001)*sin(wave)*wake*.003;
+        }
+        gl_FragColor = vec4(tint, .025 + grazing*.10 + .26*glint + .44*meniscus + .22*min(crests,1.0));
         #include <colorspace_fragment>
         if (refractStrength>0.0) {
           vec2 offset = vec2(ripple,cos(p.y*5.2-p.x+phase*.7))*.0018;
-          offset += normalize(delta+vec2(.0001))*sin(wave)*wake*.003;
+          offset += wakeOffset;
           vec3 behind = texture2D(background,gl_FragCoord.xy/frameSize+offset).rgb;
           float weight = refractStrength*(1.0-gl_FragColor.a);
           gl_FragColor.rgb = (gl_FragColor.rgb*gl_FragColor.a+behind*weight)/(gl_FragColor.a+weight);
@@ -74,11 +85,18 @@ function createWaterSurface(waterlineView:T.Uniform<number>) {
   const surface=new T.Mesh(new T.PlaneGeometry(8.98,5.48),material)
   surface.rotation.x=-Math.PI/2
   surface.position.y=3.37
-  // Refract the already drawn scene only for a close view from above the swimmer.
   surface.onBeforeRender=(renderer,_scene,camera)=>{
-    const depth=surface.position.y-swimmer.y
-    const proximity=1-T.MathUtils.smoothstep(camera.position.distanceTo(swimmer),2.8,4)
-    const strength=camera.position.y>surface.position.y ? proximity*(1-T.MathUtils.smoothstep(depth,.12,.52)) : 0
+    material.uniforms.swimmerCount.value=swimmers.length
+    let strength=0
+    for (let i=0;i<swimmers.length;i++) {
+      const swimmer=swimmers[i]
+      positions[i].copy(swimmer.position)
+      headings[i].set(Math.cos(swimmer.rotation.y),-Math.sin(swimmer.rotation.y))
+      if (camera.position.y<=surface.position.y) continue
+      const depth=surface.position.y-swimmer.position.y
+      const proximity=1-T.MathUtils.smoothstep(camera.position.distanceTo(swimmer.position),2.8,4)
+      strength=Math.max(strength,proximity*(1-T.MathUtils.smoothstep(depth,.12,.52)))
+    }
     material.uniforms.refractStrength.value=strength
     if (!strength) return
     renderer.getDrawingBufferSize(frameSize)
@@ -94,7 +112,7 @@ function createWaterSurface(waterlineView:T.Uniform<number>) {
   return surface
 }
 
-export function createAquarium() {
+export function createAquarium(swimmers:T.Group[] = []) {
   const tank=new T.Group()
   let seed=918
   const random=()=>((seed=(1664525*seed+1013904223)>>>0)/4294967296)
@@ -117,7 +135,7 @@ export function createAquarium() {
   }
   const edges=new T.LineSegments(new T.EdgesGeometry(box),edgeMaterial)
   edges.position.copy(glass.position);tank.add(edges)
-  const waterSurface=createWaterSurface(waterlineView)
+  const waterSurface=createWaterSurface(waterlineView,swimmers)
   function setWaterlineView(active:boolean) {
     waterlineView.value=active ? 1 : 0
   }

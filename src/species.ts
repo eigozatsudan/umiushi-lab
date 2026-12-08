@@ -1,3 +1,5 @@
+export const populationLimit=12
+
 export const species = {
   blue: {
     name: 'アオウミウシ', latin: 'Hypselodoris festiva', colors: '青・黄',

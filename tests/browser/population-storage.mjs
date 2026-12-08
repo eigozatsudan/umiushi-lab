@@ -24,7 +24,15 @@ try {
       const tx=db.transaction('cards','readwrite')
       tx.objectStore('cards').add({specimen:'#020 アオウミウシ'})
       await new Promise(resolve=>{tx.oncomplete=resolve})
-      db.close()
+      // Keep a journal writer active while both tabs restore the legacy roster.
+      const writer=db.transaction('cards','readwrite')
+      let holding=true
+      window.releaseJournal=()=>{holding=false}
+      function hold() {
+        if (holding) writer.objectStore('cards').getKey(1).onsuccess=hold
+      }
+      hold()
+      writer.oncomplete=()=>db.close()
     }
     const residents=await readPopulation()
     setupPopulationEditor(residents,()=>undefined,saved=>residents.splice(0,residents.length,...saved))
@@ -40,6 +48,7 @@ try {
   await b.goto(url)
   await waitCount(b,1)
   await Promise.all([click(a,'アオウミウシを1匹増やす'),click(b,'ミカドウミウシを1匹増やす')])
+  await a.evaluate(()=>window.releaseJournal())
   await Promise.all([waitCount(a,3),waitCount(b,3)])
   const added=await stored(a)
   assert.deepEqual(added.map(({number})=>number),[10,21,22])
