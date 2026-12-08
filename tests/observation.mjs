@@ -4,7 +4,7 @@ import {OBB} from 'three/addons/math/OBB.js'
 import {createAquarium} from '../src/aquarium.ts'
 import {createCrawl} from '../src/crawl.ts'
 import {createGroundHeight} from '../src/ground.ts'
-import {createOverviewFraming, keepWaterlineCameraAboveBase, startObservationSearch, observationDistance} from '../src/observationView.ts'
+import {createOverviewFraming, keepCameraAboveGround, startObservationSearch, observationDistance} from '../src/observationView.ts'
 import {createSightLines} from '../src/sightLines.ts'
 import {createSeaSlug} from '../src/seaSlug.ts'
 import {createSurfaceDrift} from '../src/surfaceDrift.ts'
@@ -20,7 +20,7 @@ for (const distance of [3.6,12,24]) {
   const original=swimmerTarget.clone().addScaledVector(bearing,distance)
   waterlineCamera.position.copy(original)
   waterlineCamera.lookAt(swimmerTarget)
-  keepWaterlineCameraAboveBase(waterlineCamera,swimmerTarget,()=>0)
+  keepCameraAboveGround(waterlineCamera,swimmerTarget,()=>0)
   const offset=waterlineCamera.position.clone().sub(swimmerTarget)
   assert(waterlineCamera.position.y>=waterlineCamera.near)
   assert(Math.abs(offset.length()-distance)<1e-9)
@@ -29,12 +29,27 @@ for (const distance of [3.6,12,24]) {
   if (original.y>=waterlineCamera.near) assert(waterlineCamera.position.equals(original))
 }
 const heightAt=createGroundHeight(aquarium.surfaces)
+// A low overview orbit after panning into the left rock, at minimum zoom.
+const overviewCamera=new PerspectiveCamera(35,1.4,.1,80)
+overviewCamera.position.set(-2.206,.138,-.525)
+const overviewTarget=overviewCamera.position.clone().sub(new Vector3(.98,.063,.18).normalize().multiplyScalar(2.2))
+assert(overviewCamera.position.y<heightAt(overviewCamera.position.x,overviewCamera.position.z))
+keepCameraAboveGround(overviewCamera,overviewTarget,heightAt)
+const overviewEye=overviewCamera.position
+assert(overviewEye.y>=heightAt(overviewEye.x,overviewEye.z)+overviewCamera.near)
+assert(Math.abs(overviewEye.distanceTo(overviewTarget)-2.2)<1e-9)
+// After a downward pan, a horizontal sightline can also be inside a rock.
+const lowTarget=new Vector3(0,.15,0)
+waterlineCamera.position.copy(lowTarget).addScaledVector(bearing,2.2)
+keepCameraAboveGround(waterlineCamera,lowTarget,()=>.8)
+assert(waterlineCamera.position.y>=.8+waterlineCamera.near)
+assert(Math.abs(waterlineCamera.position.distanceTo(lowTarget)-2.2)<1e-9)
 // Looking back across the tank at a dipping swimmer can put the eye inside the right rock.
 swimmerTarget.set(-2.37,2.24,.43)
 waterlineCamera.position.set(2.63,.17,-1.09)
 const originalOffset=waterlineCamera.position.clone().sub(swimmerTarget)
 assert(waterlineCamera.position.y<heightAt(waterlineCamera.position.x,waterlineCamera.position.z))
-keepWaterlineCameraAboveBase(waterlineCamera,swimmerTarget,heightAt)
+keepCameraAboveGround(waterlineCamera,swimmerTarget,heightAt)
 const eyePosition=waterlineCamera.position
 assert(eyePosition.y>=heightAt(eyePosition.x,eyePosition.z)+waterlineCamera.near)
 const raisedOffset=eyePosition.clone().sub(swimmerTarget)

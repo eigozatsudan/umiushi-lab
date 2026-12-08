@@ -6,9 +6,9 @@ canvas.getBoundingClientRect=()=>({left:10,right:110,top:20,bottom:100})
 const taps=[]
 onTankTap(canvas,(x,y)=>taps.push([x,y]))
 
-function pointer(type,x,button,buttons) {
+function pointer(type,x,button,buttons,options={}) {
   canvas.dispatchEvent(Object.assign(new Event(type),{
-    pointerId:1,isPrimary:true,clientX:x,clientY:50,button,buttons,
+    pointerId:1,isPrimary:true,clientX:x,clientY:50,button,buttons,...options,
   }))
 }
 
@@ -20,6 +20,14 @@ pointer('pointerup',9,0,0)
 pointer('pointerdown',40,0,1)
 pointer('pointermove',40,2,3)
 pointer('pointermove',40,2,1)
+pointer('pointerup',40,0,0)
+
+// Modified mouse gestures and two-finger gestures must not wake a specimen.
+pointer('pointerdown',40,0,1,{shiftKey:true})
+pointer('pointerup',40,0,0)
+pointer('pointerdown',40,0,1)
+pointer('pointerdown',65,0,1,{pointerId:2,isPrimary:false})
+pointer('pointerup',65,0,0,{pointerId:2,isPrimary:false})
 pointer('pointerup',40,0,0)
 
 // A fresh tap just inside the edge still works.

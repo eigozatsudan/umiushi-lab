@@ -228,10 +228,25 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
   const groundedNormals = new T.Float32BufferAttribute(normal.array,3).setUsage(T.DynamicDrawUsage)
   geometry.setAttribute('normal', groundedNormals)
   let launchHeight: number | undefined
+  let restingContact: {
+    heightAt:(x:number,z:number)=>number, x:number, z:number, heading:number, scale:number,
+    y:number, jointHeights:number[],
+  } | undefined
   function settleOnGround(heightAt: (x:number,z:number)=>number, swim = 0, swimHeight?: number) {
     const scale = slug.scale.x
-    const cos = Math.cos(slug.rotation.y), sin = Math.sin(slug.rotation.y)
+    const {x,z}=slug.position, heading=slug.rotation.y
     const [weightA,weightB] = body.morphTargetInfluences!
+    const resting=swim===0 && weightA===0 && weightB===0
+    if (resting && restingContact && restingContact.heightAt===heightAt && restingContact.x===x &&
+        restingContact.z===z && restingContact.heading===heading && restingContact.scale===scale) {
+      // Crawl and poseBody reset these heights each frame. Keep the new breathing rotations.
+      slug.position.y=restingContact.y
+      const heights=restingContact.jointHeights
+      appendages.forEach((joint,i)=>{joint.position.y=heights[i]})
+      return
+    }
+    restingContact=undefined
+    const cos = Math.cos(heading), sin = Math.sin(heading)
     // Sample the footprint on either side of the midline. The subsequent clearance
     // pass also checks the mantle overhangs against the same tilted section.
     function groundAtVertex(i:number) {
@@ -311,6 +326,7 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
       const base=Math.floor(ring)
       joint.position.y+=T.MathUtils.lerp(sectionShift(base,anchors[i].z),sectionShift(base+1,anchors[i].z),ring-base)-center
     })
+    if (resting) restingContact={heightAt,x,z,heading,scale,y:slug.position.y,jointHeights:appendages.map(joint=>joint.position.y)}
   }
   body.frustumCulled=false
   poseBody(0)

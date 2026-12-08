@@ -3,7 +3,8 @@ export function onTankTap(canvas: HTMLCanvasElement, tap: (x:number, y:number)=>
   let candidate: {id:number, x:number, y:number, start:number} | undefined
   const tolerance = 6
   canvas.addEventListener('pointerdown', event => {
-    candidate = event.isPrimary && event.button === 0 && event.buttons === 1
+    candidate = event.isPrimary && event.button === 0 && event.buttons === 1 &&
+      !event.shiftKey && !event.ctrlKey && !event.metaKey
       ? {id:event.pointerId, x:event.clientX, y:event.clientY, start:event.timeStamp}
       : undefined
   })

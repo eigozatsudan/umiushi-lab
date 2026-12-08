@@ -2,7 +2,7 @@ import * as T from 'three'
 import {createGroundHeight} from './ground'
 import {createCrawl, createRestSchedule} from './crawl'
 import {onTankTap} from './tankTap'
-import {createOverviewFraming, keepWaterlineCameraAboveBase, startObservationSearch, observationDistance} from './observationView'
+import {createOverviewFraming, createViewZoom, keepCameraAboveGround, startObservationSearch, observationDistance} from './observationView'
 import {createSightLines} from './sightLines'
 import {createPortraitRenderer} from './portrait'
 import type {CaptureObservation} from './observationJournal'
@@ -45,6 +45,7 @@ export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): C
     return button
   })
   const viewport = document.getElementById('viewport')!
+  const viewer = viewport.parentElement!
   const room = createRoom()
   const aquarium=createAquarium()
   const roomBackground = new T.Color()
@@ -98,7 +99,7 @@ export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): C
   const compactLayout=matchMedia('(max-width: 780px), (orientation: landscape) and (max-width: 1024px) and (max-height: 520px)')
   const observationControls=document.querySelector<HTMLElement>('.observation-controls')!
   function placeObservationControls() {
-    if (compactLayout.matches) viewport.parentElement!.append(observationControls)
+    if (compactLayout.matches) viewer.append(observationControls)
     else document.querySelector('aside .spec')!.prepend(observationControls)
   }
   placeObservationControls()
@@ -148,16 +149,31 @@ export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): C
   const movement=new T.Vector3()
   const camera=new T.PerspectiveCamera(35,1,.1,80)
   camera.position.set(3.4,4.1,9.4)
-  const controls=createControls(camera,canvas)
+  let autoView=false
+  let manualGesture=false
+  let interacting=false, gestureDistance=0
+  const controls=createControls(camera,canvas,()=>{
+    autoView=false
+    manualGesture=true
+  })
   const defaultPolarLimit=controls.maxPolarAngle
   const waterlineButton=document.querySelector<HTMLButtonElement>('#waterline')!
   let waterlineView=false
+  const waterBounds = new T.Box3(new T.Vector3(-4.49,0,-2.74),new T.Vector3(4.49,aquarium.waterSurface.position.y,2.74))
+  const correction=new T.Vector3()
   controls.addEventListener('change',()=>{
-    if (waterlineView) keepWaterlineCameraAboveBase(camera,controls.target,heightAt)
+    waterBounds.clampPoint(controls.target,correction).sub(controls.target)
+    controls.target.add(correction)
+    camera.position.add(correction)
+    keepCameraAboveGround(camera,controls.target,heightAt)
   })
+  function updatePixelRatio() {
+    const ratio=Math.min(devicePixelRatio,mobile.matches ? 1.5 : 2)
+    if (renderer.getPixelRatio()!==ratio) renderer.setPixelRatio(ratio)
+    particles.material.uniforms.pixelRatio.value=ratio
+  }
   function applyQuality() {
-    renderer.setPixelRatio(Math.min(devicePixelRatio,mobile.matches ? 1.5 : 2))
-    particles.material.uniforms.pixelRatio.value=renderer.getPixelRatio()
+    updatePixelRatio()
     const size = mobile.matches ? 512 : 1024
     if (waterLight.shadow.mapSize.x !== size) {
       waterLight.shadow.mapSize.set(size,size)
@@ -171,7 +187,8 @@ export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): C
   const sightLines=createSightLines([...aquarium.surfaces,...aquarium.seaweed.group.children,snail.group],roots)
   let search:ReturnType<typeof startObservationSearch>|undefined
   let turnTo:T.Vector3|undefined
-  let autoView=false, checkViewIn=0, zoomRatio=1
+  let checkViewIn=0
+  const viewZoom=createViewZoom()
   let specimenCorners:T.Vector3[]=[]
   const centerOffset=new T.Vector3()
   const targetCenter=new T.Vector3()
@@ -184,7 +201,7 @@ export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): C
     return observationDistance(specimenCorners,from,camera.fov,camera.aspect)
   }
   function specimenDistance(from:T.Vector3) {
-    return T.MathUtils.clamp(fitDistance(from)*zoomRatio,controls.minDistance,controls.maxDistance)
+    return viewZoom.distance(fitDistance(from),controls.minDistance,controls.maxDistance)
   }
   const viewName=document.getElementById('viewname')!
   const marker=document.getElementById('specimen-marker')!
@@ -222,7 +239,7 @@ export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): C
     marker.style.setProperty('--pointer-x',T.MathUtils.clamp(anchorX-left,1,labelWidth-3)+'px')
   }
   function framingDistance() {
-    if (following) return specimenDistance(camera.position.clone().sub(controls.target).normalize())
+    if (following) return fitDistance(camera.position.clone().sub(controls.target).normalize())
     if (waterlineView) return Math.max(3.6,1.6/(Math.tan(T.MathUtils.degToRad(camera.fov/2))*camera.aspect))
     return overview.distance(camera.fov,camera.aspect)
   }
@@ -243,6 +260,7 @@ export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): C
     search=undefined
     turnTo=undefined
     autoView=false
+    viewZoom.reset()
     setWaterline(atWaterline)
     controls.minDistance=2.2
     if (atWaterline) controls.target.copy(surfaceSwimmer.slug.position)
@@ -264,17 +282,21 @@ export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): C
     search=undefined
     turnTo=undefined
     checkViewIn=0
-    const previousDistance = framingDistance()
+    if (interacting && Math.abs(controls.getDistance()-gestureDistance)>1e-7) {
+      viewZoom.remember(controls.getDistance(),framingDistance())
+    }
     renderer.setSize(width,height,false)
     camera.aspect=width/height
     camera.updateProjectionMatrix()
     controls.maxDistance=Math.max(24,overview.distance(camera.fov,camera.aspect))
-    const distance = framingDistance()
     const offset = camera.position.clone().sub(controls.target)
-    offset.setLength(T.MathUtils.clamp(offset.length()*distance/previousDistance,controls.minDistance,controls.maxDistance))
+    offset.setLength(viewZoom.distance(framingDistance(),controls.minDistance,controls.maxDistance))
     camera.position.copy(controls.target).add(offset)
     controls.update()
-    if (following && compactLayout.matches) viewport.parentElement!.scrollIntoView({block:'nearest'})
+    if (interacting) gestureDistance=controls.getDistance()
+    if (following && compactLayout.matches && !document.fullscreenElement && !document.documentElement.classList.contains('tank-expanded')) {
+      viewer.scrollIntoView({block:'nearest'})
+    }
   }
   resize()
   reset()
@@ -286,34 +308,33 @@ export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): C
     return startObservationSearch(center.clone(),specimenDistance,from.clone(),samples,
       sightLines(selected.slug),samples.length-allowHidden)
   }
-  let interacting=false
   let gestureSpecimen=selected
-  const gestureDirection=new T.Vector3(), gestureEnd=new T.Vector3()
   controls.addEventListener('start',()=>{
     // OrbitControls emits another start when a finger joins or leaves a pinch.
     if (interacting) return
     interacting=true
+    manualGesture=false
+    gestureDistance=controls.getDistance()
     gestureSpecimen=selected
-    gestureDirection.subVectors(camera.position,controls.target).normalize()
     search=undefined
     turnTo=undefined
   })
   controls.addEventListener('end',()=>{
-    // Releasing a disabled pan (right click) also emits an end event.
     if (!interacting) return
     interacting=false
     // A tap can refocus on a different animal before OrbitControls ends the gesture.
-    if (!following || !autoView || gestureSpecimen!==selected) return
-    gestureEnd.subVectors(camera.position,controls.target).normalize()
-    if (gestureEnd.dot(gestureDirection)<.99999) autoView=false
-    else zoomRatio=controls.getDistance()/fitDistance(gestureEnd)
+    if (gestureSpecimen!==selected) return
+    const distance=controls.getDistance()
+    if (Math.abs(distance-gestureDistance)>1e-7 || (following && manualGesture)) {
+      viewZoom.remember(distance,framingDistance())
+    }
     checkViewIn=0
   })
   function focus(){
     stopOrbit()
     setWaterline(false)
     following=true
-    zoomRatio=1
+    viewZoom.reset()
     controls.minDistance=1.1
     measureSpecimen()
     controls.target.copy(selected.slug.position).add(centerOffset)
@@ -335,7 +356,7 @@ export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): C
   }
   document.getElementById('focus')!.onclick=()=>{
     focus()
-    if (compactLayout.matches) viewport.parentElement!.scrollIntoView({block:'nearest'})
+    if (compactLayout.matches) viewer.scrollIntoView({block:'nearest'})
   }
   const wakeStatus=document.getElementById('wake-status')!
   let clearStatus=0
@@ -387,8 +408,9 @@ export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): C
   function zoom(factor:number){
     const offset=camera.position.clone().sub(controls.target)
     offset.setLength(T.MathUtils.clamp(offset.length()*factor,controls.minDistance,controls.maxDistance))
+    if (Math.abs(offset.length()-controls.getDistance())<1e-7) return
+    viewZoom.remember(offset.length(),framingDistance())
     if (following && autoView) {
-      zoomRatio=offset.length()/fitDistance(offset.clone().normalize())
       search=undefined
       turnTo=undefined
       checkViewIn=0
@@ -398,6 +420,12 @@ export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): C
   }
   document.getElementById('zoomin')!.onclick=()=>zoom(.8)
   document.getElementById('zoomout')!.onclick=()=>zoom(1.25)
+  viewport.addEventListener('keydown',event=>{
+    if (event.ctrlKey || event.metaKey || event.altKey) return
+    if (event.key!=='+' && event.key!=='=' && event.key!=='-') return
+    event.preventDefault()
+    zoom(event.key==='-' ? 1.25 : .8)
+  })
   const ripple=document.createElement('span')
   ripple.className='tap-ripple'
   canvas.after(ripple)
@@ -419,7 +447,6 @@ export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): C
   }
   document.getElementById('wake')!.onclick=wakeSelected
   const pickables = [...roots,...aquarium.surfaces,aquarium.seaweed.group,snail.group]
-  const waterBounds = new T.Box3(new T.Vector3(-4.49,0,-2.74),new T.Vector3(4.49,aquarium.waterSurface.position.y,2.74))
   onTankTap(canvas,(x,y)=>{
     const rect=canvas.getBoundingClientRect()
     picker.setFromCamera(new T.Vector2((x-rect.left)/rect.width*2-1,1-(y-rect.top)/rect.height*2),camera)
@@ -480,6 +507,7 @@ export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): C
   let previous=0
   function frame(time:number){
     if(time-previous < (mobile.matches?32:15))return
+    updatePixelRatio()
     const seconds=previous===0?0:Math.min((time-previous)/1000,.1)
     previous=time
     timeSinceStart+=seconds

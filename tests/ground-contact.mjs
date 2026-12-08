@@ -124,15 +124,27 @@ assert(Math.max(...footGaps.values())<.025,'Cerata force the trunk into an arch'
 
 const resting=createSeaSlug()
 const still=createCrawl(resting.slug,aquarium,.562,30,false,.45)
+const planted=resting.slug.children[0].geometry.attributes.position
+let samples=0
+const countGround=(x,z)=>{samples++; return heightAt(x,z)}
+const version=planted.version
 let lowest=Infinity, highest=-Infinity
 for (let tick=0;tick<=720;tick++) {
   assert.equal(still.advance(tick ? 1/30 : 0),0)
   resting.poseBody(.28*tick/30,.08)
-  resting.settleOnGround(heightAt)
+  samples=0
+  resting.settleOnGround(countGround)
+  if (tick) assert.equal(samples,0)
+  assert.equal(planted.version,version+1)
   lowest=Math.min(lowest,resting.slug.position.y)
   highest=Math.max(highest,resting.slug.position.y)
 }
 assert(highest-lowest<.005,'Idle breathing moved the planted foot across the cliff edge')
+still.wake()
+const effort=still.advance(.2)
+resting.poseBody(1,.08+.92*effort)
+resting.settleOnGround(countGround)
+assert(samples>0 && planted.version>version+1,'Crawling must refit the planted foot')
 
 // A single point of contact still allows the whole middle of the foot to arch above a ledge.
 const anna=createSeaSlug(6,'anna')

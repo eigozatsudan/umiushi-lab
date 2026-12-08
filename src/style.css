@@ -147,6 +147,9 @@
 .journal img { display:block; width:100%; aspect-ratio:2 / 1; object-fit:contain; background:#101a23; }
 .journal figcaption { display:grid; gap:5px; padding:10px 14px; font-size:14px; }
 .journal figcaption span { font-size:12px; color:#a8bdc5; }
+#history-status { color:#a8bdc5; font-size:13px; }
+#history-status:empty { margin:0; }
+#journal-more { margin-top:12px; padding:8px 12px; }
 
 @media (max-width:780px), (pointer:coarse) {
   .viewer .bar { padding-inline:10px; }
@@ -154,4 +157,30 @@
   .actions { column-gap:8px; }
   .key-hint { display:none; }
   .journal img { aspect-ratio:auto; height:auto; }
+}
+
+#fullscreen {
+  position:absolute; top:max(10px,env(safe-area-inset-top)); right:max(10px,env(safe-area-inset-right));
+  min-height:36px; padding:4px 12px; background:#123338eb; font:inherit; font-size:12px;
+}
+.viewport:fullscreen { width:100%; height:100%; }
+.tank-expanded { overflow:hidden; }
+.tank-expanded body { visibility:hidden; }
+.tank-expanded #viewport {
+  position:fixed; inset:0; grid-area:auto; width:auto; height:auto;
+  z-index:10; visibility:visible;
+}
+.viewer .actions { height:auto; min-height:54px; padding-block:6px; }
+#tank-controls .touch-hint { display:none; }
+@media (pointer:coarse) {
+  #fullscreen { min-height:44px; }
+  #tank-controls .mouse-hint { display:none; }
+  #tank-controls .touch-hint { display:inline; }
+}
+
+/* Share the lower row across columns on short phones, keeping touch targets full size. */
+@media (orientation:landscape) and (max-width:1024px) and (max-height:380px) {
+  .viewer .viewport { grid-row:2 / 4; }
+  .viewer .actions { grid-column:1; grid-row:4; }
+  .viewer .observation-controls { grid-row:3 / 5; }
 }

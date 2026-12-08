@@ -1,10 +1,12 @@
 import {setupObservationJournal, type CaptureObservation} from './observationJournal'
+import {setupFullscreen} from './fullscreen'
 
 async function openAquarium() {
   const canvas = document.querySelector<HTMLCanvasElement>('#tank')!
   const status = document.getElementById('tank-status')!
   const message = document.getElementById('loading-message')!
   const controls = document.querySelectorAll<HTMLElement>('.viewer [inert]')
+  setupFullscreen(document.getElementById('viewport')!,canvas,document.querySelector<HTMLButtonElement>('#fullscreen')!)
   let capture: CaptureObservation | undefined
   let errorMessage = '水槽を読み込めませんでした。通信環境を確認して、ページを再読み込みしてください。'
   try {
@@ -24,7 +26,7 @@ async function openAquarium() {
     document.querySelectorAll('button, select').forEach(control=>control.setAttribute('disabled',''))
     document.querySelector('.online')!.textContent='RENDERER OFFLINE'
   }
-  void setupObservationJournal(canvas,capture)
+  setupObservationJournal(canvas,capture)
 }
 
 void openAquarium()

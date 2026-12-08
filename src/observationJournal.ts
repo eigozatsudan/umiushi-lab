@@ -15,8 +15,12 @@ function isReadableCard(card:Partial<Observation>|null):card is Observation {
 
 function openJournal(): Promise<IDBDatabase> {
   return new Promise((resolve,reject)=>{
-    const request = indexedDB.open('umiushi-observations',1)
-    request.onupgradeneeded = ()=>request.result.createObjectStore('cards',{autoIncrement:true})
+    const request = indexedDB.open('umiushi-observations',2)
+    request.onupgradeneeded = event=>{
+      const cards=event.oldVersion===0 ? request.result.createObjectStore('cards',{autoIncrement:true})
+        : request.transaction!.objectStore('cards')
+      cards.createIndex('time','time')
+    }
     request.onsuccess = ()=>resolve(request.result)
     request.onerror = ()=>reject(request.error)
   })
@@ -36,15 +40,52 @@ async function useCards<T>(mode:IDBTransactionMode, operation:(cards:IDBObjectSt
   }
 }
 
-export async function setupObservationJournal(canvas:HTMLCanvasElement, capture?:CaptureObservation) {
+type PagePosition = { time:IDBValidKey, id:IDBValidKey }
+
+async function readPage(before?:PagePosition) {
+  const records:{id:number,card:Observation}[]=[]
+  let next:PagePosition|undefined, hasMore=false, skipped=0, seen=0
+  await useCards('readonly',cards=>{
+    const index=cards.index('time')
+    if (!before) {
+      // Records without an indexable timestamp are absent from the time index.
+      const total=cards.count(), indexed=index.count()
+      indexed.onsuccess=()=>{skipped+=total.result-indexed.result}
+    }
+    const request=index.openCursor(before && IDBKeyRange.upperBound(before.time),'prev')
+    request.onsuccess=()=>{
+      const cursor=request.result
+      if (!cursor) return
+      if (before && indexedDB.cmp(cursor.key,before.time)===0) {
+        const order=indexedDB.cmp(cursor.primaryKey,before.id)
+        if (order>0) { cursor.continuePrimaryKey(before.time,before.id); return }
+        if (order===0) { cursor.continue(); return }
+      }
+      if (seen===24) { hasMore=true; return }
+      seen++
+      next={time:cursor.key,id:cursor.primaryKey}
+      if (isReadableCard(cursor.value)) records.push({id:Number(cursor.primaryKey),card:cursor.value})
+      else skipped++
+      cursor.continue()
+    }
+    return request
+  })
+  return {records,next,hasMore,skipped}
+}
+
+export function setupObservationJournal(canvas:HTMLCanvasElement, capture?:CaptureObservation) {
   const button = document.querySelector<HTMLButtonElement>('#capture')!
   const gallery = document.getElementById('observation-cards')!
   const status = document.getElementById('journal-status')!
+  const more=document.querySelector<HTMLButtonElement>('#journal-more')!
+  const historyStatus=document.getElementById('history-status')!
   const captureLabel = button.textContent
   let feedbackTimer = 0
   const formatter = new Intl.DateTimeFormat('ja-JP',{dateStyle:'medium',timeStyle:'short'})
 
-  function display(card:Observation) {
+  const displayed=new Set<number>()
+  function display(card:Observation, id?:number) {
+    if (id!==undefined && displayed.has(id)) return
     // Older cards recorded the selection but not what the camera was showing.
     const title = card.view==='specimen' ? card.specimen : card.view==='waterline' ? '水面の観察' : '水槽の観察'
     const figure = document.createElement('figure')
@@ -76,22 +117,38 @@ export async function setupObservationJournal(canvas:HTMLCanvasElement, capture?
     image.src = URL.createObjectURL(card.image)
     figure.append(image,caption)
     figure.dataset.time = String(card.time)
-    let next = gallery.firstElementChild
-    while (next && Number(next.getAttribute('data-time'))>card.time) next = next.nextElementSibling
-    gallery.insertBefore(figure,next)
+    const oldest=gallery.lastElementChild
+    if (!oldest || Number(oldest.getAttribute('data-time'))>=card.time) gallery.append(figure)
+    else {
+      let next = gallery.firstElementChild
+      while (next && Number(next.getAttribute('data-time'))>card.time) next = next.nextElementSibling
+      gallery.insertBefore(figure,next)
+    }
+    if (id!==undefined) displayed.add(id)
   }
 
-  try {
-    const records = await useCards('readonly',cards=>cards.getAll())
-    const cards = records.filter(isReadableCard)
-    for (const card of cards) display(card)
-    const skipped = records.length-cards.length
-    if (skipped) status.textContent = skipped+'件の観察カードを読み込めませんでした。'
-    else if (cards.length) status.textContent = ''
-    else if (!capture) status.textContent = '保存された観察カードはありません。'
-  } catch {
-    status.textContent = '保存された観察カードを読み込めませんでした。'
+  let before:PagePosition|undefined, skipped=0
+  async function loadPage() {
+    more.disabled=true
+    try {
+      const page=await readPage(before)
+      for (const {id,card} of page.records) display(card,id)
+      before=page.next
+      skipped+=page.skipped
+      more.hidden=!page.hasMore
+      more.textContent='過去の記録を表示'
+      historyStatus.textContent=skipped ? skipped+'件の観察カードを読み込めませんでした。' : ''
+      if (!capture) status.textContent=gallery.childElementCount || skipped ? '' : '保存された観察カードはありません。'
+    } catch {
+      historyStatus.textContent='保存された観察カードを読み込めませんでした。'
+      more.hidden=false
+      more.textContent='読み込みを再試行'
+    } finally {
+      more.disabled=false
+    }
   }
+  more.onclick=loadPage
+  void loadPage()
 
   if (!capture) return
   button.disabled = false
@@ -111,9 +168,9 @@ export async function setupObservationJournal(canvas:HTMLCanvasElement, capture?
       const image = await new Promise<Blob|null>(resolve=>snapshot.toBlob(resolve,'image/jpeg',.85))
       if (!image) throw new Error('Empty snapshot')
       const card = {...metadata,image}
-      display(card)
+      let id:number|undefined
       try {
-        await useCards('readwrite',cards=>cards.add(card))
+        id=Number(await useCards('readwrite',cards=>cards.add(card)))
         status.textContent = '観察カードをこの端末に保存しました。'
         button.textContent = '✓ 保存しました'
         button.classList.add('saved')
@@ -121,6 +178,7 @@ export async function setupObservationJournal(canvas:HTMLCanvasElement, capture?
         status.textContent = '端末に保存できませんでした。カードはページを閉じるまで表示されます。'
         button.textContent = '一時表示のみ'
       }
+      display(card,id)
     } catch {
       status.textContent = '撮影できませんでした。水槽が表示されてからもう一度お試しください。'
       button.textContent = '撮影できません'

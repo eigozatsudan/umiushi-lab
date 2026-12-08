@@ -1,15 +1,35 @@
 import * as T from 'three'
 
-export function keepWaterlineCameraAboveBase(camera:T.PerspectiveCamera, target:T.Vector3,
+// Keep the user's zoom relative to the fitted view. A temporary distance limit
+// (for example in portrait fullscreen) applies only to the rendered frame.
+export function createViewZoom() {
+  let ratio=1
+  return {
+    reset() { ratio=1 },
+    remember(distance:number, fitted:number) { ratio=distance/fitted },
+    distance(fitted:number, min:number, max:number) { return T.MathUtils.clamp(fitted*ratio,min,max) },
+  }
+}
+
+export function keepCameraAboveGround(camera:T.PerspectiveCamera, target:T.Vector3,
   heightAt:(x:number,z:number)=>number) {
   const eye=camera.position
   const clearsGround=()=>eye.y>=Math.max(0,heightAt(eye.x,eye.z))+camera.near
   if (clearsGround()) return
-  // The swimmer is above the rocks. A level orbit is safe; find the lowest
-  // clear angle on the way back down, sampling the terrain at each new X/Z.
+  // Panning can put even a level orbit below the rocks. Begin the search
+  // from directly above the target when the level position is obstructed.
   const offset=camera.position.clone().sub(target)
   const orbit=new T.Spherical().setFromVector3(offset)
-  let clear=Math.PI/2, blocked=orbit.phi
+  if (target.y+orbit.radius<heightAt(target.x,target.z)+camera.near) {
+    // At close zoom even the top of the orbit can lie inside a rock.
+    eye.y=Math.max(0,heightAt(eye.x,eye.z))+camera.near
+    camera.lookAt(target)
+    return
+  }
+  let blocked=orbit.phi
+  orbit.phi=Math.min(blocked,Math.PI/2)
+  eye.copy(target).add(offset.setFromSpherical(orbit))
+  let clear=clearsGround() ? orbit.phi : 0
   for (let i=0;i<20;i++) {
     orbit.phi=(clear+blocked)/2
     eye.copy(target).add(offset.setFromSpherical(orbit))
