@@ -95,11 +95,35 @@ export function setupObservationJournal(canvas:HTMLCanvasElement, capture?:Captu
   const status = document.getElementById('journal-status')!
   const more=document.querySelector<HTMLButtonElement>('#journal-more')!
   const historyStatus=document.getElementById('history-status')!
+  const preview=document.querySelector<HTMLDialogElement>('#journal-photo')!
+  const fullPhoto=preview.querySelector('img')!
+  const photoFrame=preview.querySelector<HTMLElement>('.photo-frame')!
+  const photoScale=document.querySelector<HTMLButtonElement>('#photo-scale')!
+  const photoTitle=document.getElementById('photo-title')!
+  const photoDetails=document.getElementById('photo-details')!
+  preview.addEventListener('close',()=>fullPhoto.removeAttribute('src'))
+  function updatePhotoScale() {
+    if (!preview.open) return
+    photoScale.hidden=!preview.classList.contains('original-size') &&
+      fullPhoto.clientWidth>=fullPhoto.naturalWidth && fullPhoto.clientHeight>=fullPhoto.naturalHeight
+  }
+  fullPhoto.addEventListener('load',updatePhotoScale)
+  window.addEventListener('resize',updatePhotoScale)
+  photoScale.onclick=()=>{
+    const original=preview.classList.toggle('original-size')
+    photoScale.setAttribute('aria-pressed',String(original))
+    if (original) {
+      photoFrame.scrollLeft=(photoFrame.scrollWidth-photoFrame.clientWidth)/2
+      photoFrame.scrollTop=(photoFrame.scrollHeight-photoFrame.clientHeight)/2
+    }
+    updatePhotoScale()
+  }
   const captureLabel = button.textContent
   let feedbackTimer = 0
-  const formatter = new Intl.DateTimeFormat('ja-JP',{dateStyle:'medium',timeStyle:'short'})
+  const formatter = new Intl.DateTimeFormat('ja-JP',{dateStyle:'medium',timeStyle:'medium'})
 
   const displayed=new Set<number>()
+  let temporaryCount=0
   function display(card:Observation, id?:number) {
     if (id!==undefined && displayed.has(id)) return
     // Older cards recorded the selection but not what the camera was showing.
@@ -108,13 +132,19 @@ export function setupObservationJournal(canvas:HTMLCanvasElement, capture?:Captu
     const image = new Image()
     image.alt = title+'の写真'
     image.loading = 'lazy'
+    const enlarge=document.createElement('button')
+    enlarge.type='button'
+    enlarge.className='enlarge-photo'
+    enlarge.setAttribute('aria-haspopup','dialog')
+    enlarge.append(image)
     const caption = document.createElement('figcaption')
     const heading = document.createElement('strong')
     heading.textContent = title
     caption.append(heading)
-    if (card.view!=='specimen') {
+    const selectionLabel=card.view==='specimen' ? '' : '撮影時の選択個体　'+card.specimen
+    if (selectionLabel) {
       const selection = document.createElement('span')
-      selection.textContent = '撮影時の選択個体　'+card.specimen
+      selection.textContent = selectionLabel
       caption.append(selection)
     }
     const details = document.createElement('span')
@@ -123,15 +153,30 @@ export function setupObservationJournal(canvas:HTMLCanvasElement, capture?:Captu
     time.textContent = formatter.format(card.time)
     details.append(time,' · '+card.lighting)
     caption.append(details)
+    const description=[details.textContent,selectionLabel].filter(Boolean).join('、')
+    // Several photos of the same view can share a timestamp, especially in imported cards.
+    const recordLabel=id===undefined ? '一時記録'+(++temporaryCount) : '記録'+id
+    enlarge.setAttribute('aria-label',title+'の写真を拡大、'+description+'、'+recordLabel)
+    enlarge.onclick=()=>{
+      preview.classList.remove('original-size')
+      photoScale.setAttribute('aria-pressed','false')
+      photoScale.hidden=true
+      fullPhoto.src=image.src
+      fullPhoto.alt=image.alt
+      photoTitle.textContent=title
+      photoDetails.textContent=description
+      preview.showModal()
+      updatePhotoScale()
+    }
     image.addEventListener('error',()=>{
       URL.revokeObjectURL(image.src)
-      image.remove()
+      enlarge.remove()
       const notice=document.createElement('span')
       notice.textContent='写真を読み込めませんでした。'
       caption.append(notice)
     },{once:true})
     image.src = URL.createObjectURL(card.image)
-    figure.append(image,caption)
+    figure.append(enlarge,caption)
     figure.dataset.time = String(card.time)
     const oldest=gallery.lastElementChild
     if (!oldest || Number(oldest.getAttribute('data-time'))>=card.time) gallery.append(figure)

@@ -11,6 +11,11 @@
     <ol aria-label="機能追加の記録">
       <li>
         <time datetime="2026-12-08">2026年12月8日</time>
+        <h2>水面の映り込みと観察写真の拡大</h2>
+        <p>「水面から見る」で視点を回すと、水越しの景色と水槽の映り込みが切り替わります。全景では光が透ける海藻の葉先を、「個体情報」では種ごとの特徴に合わせた角度の模型を観察できます。「観察スケッチ」の写真を押すと、以前に保存した写真も拡大して見返せます。</p>
+      </li>
+      <li>
+        <time datetime="2026-12-08">2026年12月8日</time>
         <h2>外套膜の光沢と、砂底に揺れる光</h2>
         <p>「個体を観察」で視点を回すと、背中と外套膜の縁で光の映り方が変わります。昼と夕暮れの全景では窓側の砂や岩を流れる光と、中央の岩の根元に寄った小石を、夜には月光に縁取られた個体を観察できます。</p>
       </li>
@@ -56,4 +61,9 @@
   <div id="observation-cards"></div>
   <button type="button" id="journal-more" hidden>過去の記録を表示</button>
 </section>
+<dialog id="journal-photo" aria-labelledby="photo-title" aria-describedby="photo-details">
+  <div class="photo-heading"><h2 id="photo-title"></h2><button id="photo-scale" type="button" aria-pressed="false" hidden>原寸表示</button><form method="dialog"><button autofocus>閉じる</button></form></div>
+  <div class="photo-frame"><img alt=""></div>
+  <p id="photo-details"></p>
+</dialog>
 <footer><i></i> UMIUSHI LAB <span>PROTOTYPE　/　v0.1</span></footer></main><script type="module" src="/src/main.ts"></script></body></html>

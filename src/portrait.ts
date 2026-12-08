@@ -1,4 +1,11 @@
 import * as T from 'three'
+import type {Species} from './species'
+
+// The belly-up drifter shows both fans from above. A lower angle separates the leaf folds and cerata.
+const portraitDirections:Record<Species,[number,number,number]> = {
+  dragon:[.30,4.8,1.25], leaf:[1.35,1.35,3.4], exoptata:[1.6,1.95,3.2],
+  blue:[.9,2.5,3.1], anna:[.9,2.5,3.1], dancer:[.65,3.1,2.8], verconis:[1.25,2.2,3.2],
+}
 
 // Photograph the specimen's current pose without moving it or resizing the live view.
 export function createPortraitRenderer(renderer: T.WebGLRenderer, lights: T.Light[]) {
@@ -14,7 +21,6 @@ export function createPortraitRenderer(renderer: T.WebGLRenderer, lights: T.Ligh
   }
   const width = 512, height = 240
   const camera = new T.PerspectiveCamera(26,width/height,.1,50)
-  const direction = new T.Vector3(1.6,1.95,3.2).normalize()
   const target = new T.WebGLRenderTarget(width,height,{colorSpace:T.SRGBColorSpace})
   const pixels = new Uint8Array(width*height*4)
   const canvas = document.createElement('canvas')
@@ -23,7 +29,7 @@ export function createPortraitRenderer(renderer: T.WebGLRenderer, lights: T.Ligh
   const context = canvas.getContext('2d')!
   const image = context.createImageData(width,height)
 
-  return (specimen: T.Group) => {
+  return (specimen: T.Group, kind:Species) => {
     const gl = renderer.getContext()
     if (gl.isContextLost()) return ''
     const model = specimen.clone()
@@ -35,6 +41,7 @@ export function createPortraitRenderer(renderer: T.WebGLRenderer, lights: T.Ligh
     const box = new T.Box3().setFromObject(model,true)
     const center = box.getCenter(new T.Vector3())
     model.position.sub(center)
+    const direction=new T.Vector3(...portraitDirections[kind]).normalize()
     camera.position.set(0,0,0)
     camera.lookAt(direction.clone().negate())
     camera.updateMatrixWorld()

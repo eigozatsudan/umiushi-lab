@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {Reflector} from 'three/addons/objects/Reflector.js'
 import {createSubstrate} from './substrate.ts'
 import {createSeaweed} from './seaweed.ts'
 import {populationLimit} from './species.ts'
@@ -18,18 +19,28 @@ function createWaterSurface(waterlineView:T.Uniform<number>, nightGlass:T.Unifor
   const positions = Array.from({length:populationLimit},()=>new T.Vector3())
   const headings = Array.from({length:populationLimit},()=>new T.Vector2())
   const frameSize = new T.Vector2()
-  const material = new T.ShaderMaterial({
+  // A small planar reflection is sufficient once the ripples distort it.
+  const surface = new Reflector(new T.PlaneGeometry(8.98,5.48),{
+    textureWidth:384,textureHeight:256,multisample:0,
+  }) as Reflector & {material:T.ShaderMaterial}
+  surface.getRenderTarget().texture.type=T.UnsignedByteType
+  const material = surface.material
+  material.setValues({
     transparent:true, depthWrite:false, side:T.DoubleSide,
     forceSinglePass:true,
     defines:{MAX_SWIMMERS:populationLimit},
     uniforms:{
+      ...material.uniforms,
       phase:{value:0}, tint:{value:new T.Color()}, swimmerCount:{value:0},
       positions:{value:positions}, headings:{value:headings}, waterlineView, nightGlass,
       background:{value:null as T.FramebufferTexture|null}, frameSize:{value:frameSize}, refractStrength:{value:0},
     },
     vertexShader:`
+      uniform mat4 textureMatrix;
+      varying vec4 reflectedUv;
       varying vec3 surface;
       void main() {
+        reflectedUv = textureMatrix * vec4(position, 1.0);
         surface = (modelMatrix * vec4(position, 1.0)).xyz;
         gl_Position = projectionMatrix * viewMatrix * vec4(surface, 1.0);
       }
@@ -42,6 +53,8 @@ function createWaterSurface(waterlineView:T.Uniform<number>, nightGlass:T.Unifor
       uniform vec2 frameSize, headings[MAX_SWIMMERS];
       uniform int swimmerCount;
       uniform sampler2D background;
+      uniform sampler2D tDiffuse;
+      varying vec4 reflectedUv;
       uniform float refractStrength;
       void main() {
         vec2 p = surface.xz;
@@ -72,6 +85,17 @@ function createWaterSurface(waterlineView:T.Uniform<number>, nightGlass:T.Unifor
           wakeOffset += delta/max(length(delta),.0001)*sin(wave)*wake*.003;
         }
         gl_FragColor = vec4(tint, .025 + grazing*.10 + .26*glint + .44*meniscus + .22*min(crests,1.0));
+        if (waterlineView>.5 && viewDir.y<0.0) {
+          // The waterline orbit looks up by at most 21.6 degrees. Let ripples
+          // soften the transition without hiding the clear view at that limit.
+          float facing = mix(-viewDir.y,abs(dot(normal,viewDir)),.20);
+          float reflectivity = .60*(1.0-smoothstep(.12,.35,facing));
+          vec2 uv = reflectedUv.xy/reflectedUv.w + normal.xz*.12 + wakeOffset;
+          vec3 reflected = texture2D(tDiffuse,clamp(uv,0.0,1.0)).rgb * mix(vec3(1.0),tint,.28);
+          float coating = gl_FragColor.a;
+          gl_FragColor.a += (1.0-coating)*reflectivity;
+          gl_FragColor.rgb = mix(reflected,tint,coating/gl_FragColor.a);
+        }
         #include <colorspace_fragment>
         if (refractStrength>0.0) {
           vec2 offset = vec2(ripple,cos(p.y*5.2-p.x+phase*.7))*.0018;
@@ -84,17 +108,20 @@ function createWaterSurface(waterlineView:T.Uniform<number>, nightGlass:T.Unifor
       }
     `,
   })
-  const surface=new T.Mesh(new T.PlaneGeometry(8.98,5.48),material)
-  surface.rotation.x=-Math.PI/2
+  surface.rotation.x=Math.PI/2
   surface.position.y=3.37
-  surface.onBeforeRender=(renderer,_scene,camera)=>{
+  const renderReflection=surface.onBeforeRender.bind(surface)
+  surface.onBeforeRender=(renderer,scene,camera,geometry,drawMaterial,group)=>{
+    const fromBelow=camera.position.y<surface.position.y
+    const underwater=fromBelow && waterlineView.value>0
+    if (underwater) renderReflection(renderer,scene,camera,geometry,drawMaterial,group)
     material.uniforms.swimmerCount.value=swimmers.length
-    let strength=0
+    let strength=underwater ? .85 : 0
     for (let i=0;i<swimmers.length;i++) {
       const swimmer=swimmers[i]
       positions[i].copy(swimmer.position)
       headings[i].set(Math.cos(swimmer.rotation.y),-Math.sin(swimmer.rotation.y))
-      if (camera.position.y<=surface.position.y) continue
+      if (fromBelow) continue
       const depth=surface.position.y-swimmer.position.y
       const proximity=1-T.MathUtils.smoothstep(camera.position.distanceTo(swimmer.position),2.8,4)
       strength=Math.max(strength,proximity*(1-T.MathUtils.smoothstep(depth,.12,.52)))

@@ -27,6 +27,11 @@ try {
     for (let i=0;i<53;i++) {
       cards.add({image,view:'specimen',specimen:String(i),time:i===0 ? 200 : 100,lighting:'昼'})
     }
+    const shared={image,specimen:'#006 アオミノウミウシ',time:-1000,lighting:'夜'}
+    cards.add({...shared,view:'overview'})
+    cards.add({...shared,view:'overview'})
+    cards.add({...shared,view:'waterline'})
+    cards.add({...shared,specimen:'#008 コリフェリナ'})
     cards.add({image})
     await new Promise(resolve=>{tx.oncomplete=resolve})
 
@@ -47,8 +52,41 @@ try {
   for (let i=0;i<2;i++) await page.click('#journal-more')
   await page.waitForSelector('#journal-more',{state:'hidden'})
   const all=await titles.allTextContents()
-  assert.equal(all.length,54)
-  assert.equal(new Set(all).size,54,'Paging across equal timestamps must preserve every card once')
+  assert.equal(all.length,58)
+  assert.equal(new Set(all.slice(0,54)).size,54,'Paging across equal timestamps must preserve every card once')
+  // Same-second photos remain distinguishable in a screen reader's button list.
+  const saved=page.locator('#observation-cards figure[data-time="-1000"]')
+  const time=await saved.first().locator('time').textContent()
+  for (const card of await saved.all()) {
+    const title=await card.locator('strong').textContent()
+    const selection=await card.locator('figcaption span').first().textContent()
+    const description=time+' · 夜、'+selection
+    const button=card.getByRole('button')
+    const name=await button.getAttribute('aria-label')
+    assert(name.startsWith(title+'の写真を拡大、'+description+'、記録'))
+    assert.equal(await page.getByRole('button',{name,exact:true}).count(),1)
+    await button.click()
+    const dialog=page.getByRole('dialog',{name:title,exact:true})
+    assert.equal(await dialog.locator('#photo-details').textContent(),description)
+    assert.equal(await dialog.getAttribute('aria-describedby'),'photo-details')
+    await page.keyboard.press('Escape')
+  }
+  // A card from the old store uses the saved image and returns focus to its own thumbnail.
+  const thumbnail=page.locator('.enlarge-photo').last()
+  await thumbnail.focus()
+  await page.keyboard.press('Enter')
+  const dialog=page.getByRole('dialog')
+  await dialog.waitFor()
+  assert.equal(await dialog.locator('img').getAttribute('src'),await thumbnail.locator('img').getAttribute('src'))
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({state:'hidden'})
+  assert(await thumbnail.evaluate(button=>document.activeElement===button))
+  await page.setViewportSize({width:280,height:500})
+  await thumbnail.click()
+  await dialog.getByRole('button',{name:'原寸表示'}).click()
+  assert(await dialog.locator('.photo-frame').evaluate(frame=>frame.scrollWidth>frame.clientWidth))
+  await dialog.getByRole('button',{name:'閉じる'}).click()
+  await dialog.waitFor({state:'hidden'})
   assert.deepEqual(errors,[])
 } finally {
   await browser?.close()

@@ -1,6 +1,8 @@
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { Spherical, Vector2, Vector3, type PerspectiveCamera } from 'three'
 
+export const waterlinePolarLimit=Math.PI*.62
+
 function onViewDrag(canvas:HTMLCanvasElement, onDrag:()=>void) {
   const pointers=new Map<number,Vector2>()
   const start=new Vector2(), center=new Vector2()

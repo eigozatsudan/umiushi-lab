@@ -12,9 +12,10 @@ try {
   await page.goto('http://127.0.0.1:'+server.httpServer.address().port)
   const result=await page.evaluate(async ()=>{
     const {createAquarium}=await import('/src/aquarium.ts')
-    const {WebGLRenderer,OrthographicCamera,Scene,Group,Color}=await import('/@id/three')
+    const {createControls,waterlinePolarLimit}=await import('/src/controls.ts')
+    const {WebGLRenderer,OrthographicCamera,PerspectiveCamera,Scene,Group,Color,Mesh,PlaneGeometry,MeshBasicMaterial}=await import('/@id/three')
     const swimmers=[]
-    const {waterSurface}=createAquarium(swimmers)
+    const {waterSurface,setWaterlineView}=createAquarium(swimmers)
     const renderer=new WebGLRenderer()
     const width=256,height=128
     renderer.setSize(width,height)
@@ -52,10 +53,39 @@ try {
         else rightChanges++
       }
     }
+    // Only the mirrored camera can see this green floor when looking up from the water.
+    const floor=new Mesh(new PlaneGeometry(120,120),new MeshBasicMaterial())
+    floor.rotation.x=-Math.PI/2
+    scene.add(floor)
+    swimmers.length=0
+    setWaterlineView(true)
+    const eye=new PerspectiveCamera(35,width/height,.1,80)
+    const controls=createControls(eye,renderer.domElement,()=>{})
+    controls.target.copy(waterSurface.position)
+    controls.maxPolarAngle=waterlinePolarLimit
+    eye.position.copy(controls.target)
+    eye.position.z+=3.6
+    controls.update()
+    function centerGreen(floorColor) {
+      floor.material.color.setHex(floorColor)
+      renderer.render(scene,eye)
+      const pixel=new Uint8Array(4), gl=renderer.getContext()
+      gl.readPixels(width/2,height/2,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel)
+      return pixel[1]
+    }
+    // Step from level through the actual keyboard handler until the waterline orbit stops.
+    function reflectedGreenAfterStep() {
+      renderer.domElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown'}))
+      return centerGreen(0x00ff00)-centerGreen(0x000000)
+    }
+    const grazing=reflectedGreenAfterStep(), middle=reflectedGreenAfterStep(), steep=reflectedGreenAfterStep()
+    controls.dispose()
     renderer.dispose()
-    return {leftChanges,rightChanges}
+    return {leftChanges,rightChanges,grazing,middle,steep}
   })
   assert(result.leftChanges>0 && result.rightChanges>0,'Both animals must produce visible waves')
+  assert(result.grazing>result.middle+20 && result.middle>result.steep+10 && result.steep<5,
+    'Tank reflection must fade to a clear view within the waterline controls: '+JSON.stringify(result))
 } finally {
   await browser?.close()
   await server.close()

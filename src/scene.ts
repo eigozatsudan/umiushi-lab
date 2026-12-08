@@ -6,7 +6,7 @@ import {createOverviewFraming, createViewZoom, keepCameraAboveGround, startObser
 import {createSightLines} from './sightLines'
 import {createPortraitRenderer} from './portrait'
 import type {CaptureObservation} from './observationJournal'
-import {createControls} from './controls'
+import {createControls, waterlinePolarLimit} from './controls'
 import {createAquarium} from './aquarium'
 import {createRoom} from './room'
 import {addSkinReflections, createBedCaustics, createWaterLight} from './waterLight'
@@ -292,7 +292,7 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
     waterlineView=active
     aquarium.setWaterlineView(active)
     waterlineButton.setAttribute('aria-pressed',String(active))
-    controls.maxPolarAngle=active ? Math.PI*.62 : defaultPolarLimit
+    controls.maxPolarAngle=active ? waterlinePolarLimit : defaultPolarLimit
   }
   function reset(atWaterline=false){
     stopOrbit()
@@ -404,7 +404,7 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
   function showPortrait() {
     if (!selected) return
     moonReflection.value=0
-    selected.photo ||= takePortrait(selected.slug)
+    selected.photo ||= takePortrait(selected.slug,selected.kind)
     if (selected.photo) specimenImage.src=selected.photo
     else specimenImage.removeAttribute('src')
   }

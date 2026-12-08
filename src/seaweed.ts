@@ -173,6 +173,21 @@ export function createSeaweed(surfaces: T.Mesh[], random: () => number) {
   const material = new T.MeshStandardMaterial({
     map:bladeTexture(), vertexColors:true, roughness:.58, side:T.DoubleSide,
   })
+  material.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <lights_physical_pars_fragment>',`
+      #include <lights_physical_pars_fragment>
+      void lightBlade(IncidentLight light, vec3 position, vec3 normal, vec3 viewDir,
+          vec3 coatNormal, PhysicalMaterial blade, inout ReflectedLight result) {
+        RE_Direct_Physical(light,position,normal,viewDir,coatNormal,blade,result);
+        float across = abs(2.0*vMapUv.x-1.0);
+        float thin = smoothstep(.12,.85,across)*(.28+.72*smoothstep(.15,.93,vMapUv.y));
+        float backlight = max(0.0,-dot(normal,light.direction));
+        result.directDiffuse += light.color*blade.diffuseColor*vec3(.63,1.0,.36)*thin*backlight*.85;
+      }
+      #undef RE_Direct
+      #define RE_Direct lightBlade
+    `)
+  }
   const probe = new T.Raycaster(undefined,new T.Vector3(0,-1,0))
   for (const surface of surfaces) surface.updateWorldMatrix(true,false)
   const clumps = seaweedBeds.map(([x,z,height],i) => {

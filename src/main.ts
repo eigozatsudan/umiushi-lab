@@ -23,7 +23,7 @@ async function openAquarium() {
     console.error(error)
     status.classList.add('failed')
     message.textContent = errorMessage
-    document.querySelectorAll('button, select').forEach(control=>control.setAttribute('disabled',''))
+    document.querySelectorAll('.layout button, .environment select, .layout select').forEach(control=>control.setAttribute('disabled',''))
     document.querySelector('.online')!.textContent='RENDERER OFFLINE'
   }
   setupObservationJournal(canvas,capture)
