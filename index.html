@@ -12,7 +12,7 @@
       <li>
         <time datetime="2026-12-08">2026年12月8日</time>
         <h2>ウミウシの食事を観察</h2>
-        <p>「餌を置く」を開いて岩を選ぶと、近くのアオウミウシがカイメンを食べに来ます。「水面にクラゲを浮かべる」では、アオミノウミウシが突起で餌を抱えて漂う様子を観察できます。</p>
+        <p>ライブビューの「餌を置く」を開いて岩を選ぶと、近くのアオウミウシがカイメンを食べに来ます。PCでは水槽のすぐ上にあります。「水面にクラゲを浮かべる」では、アオミノウミウシが突起で餌を抱えて漂う様子を観察できます。</p>
       </li>
       <li>
         <time datetime="2026-12-08">2026年12月8日</time>
@@ -52,6 +52,7 @@
 </div>
 <div class="actions" inert><span id="tank-controls" class="hint"><span id="tap-hint">タップで起こす</span><span>ドラッグ<span class="key-hint">・矢印キー</span>で回転</span><span class="mouse-hint">右ドラッグ・Shift＋矢印で移動</span><span class="touch-hint">2本指で移動・ズーム</span></span><div><button id="zoomout" title="縮小（−キー）" aria-label="縮小">−</button><button id="zoomin" title="拡大（＋キー）" aria-label="拡大">＋</button><button id="reset" title="視点をリセット" aria-label="視点をリセット">↺</button></div></div>
 <div class="observation-controls" inert><div class="id"><label for="specimen-select">観察個体</label> <span class="specimen-picker"><select id="specimen-select" disabled></select><span id="selection-caption" aria-hidden="true"></span></span></div><div class="spec-actions"><button id="focus">個体を観察</button><button id="wake">個体を起こす</button></div><p id="wake-status" role="status"></p>
+<div class="feeding-controls" inert>
 <details id="feed-menu"><summary>餌を置く</summary>
   <p id="sponge-hint">カイメンを置く岩を、水槽か下のボタンで選んでください。</p>
   <div class="feed-rocks" role="group" aria-label="カイメンを置く岩">
@@ -59,7 +60,8 @@
   </div>
   <button type="button" id="float-prey">水面にクラゲを浮かべる</button>
 </details>
-<p class="feed-status" id="sponge-status" role="status"></p><p class="feed-status" id="prey-status" role="status"></p></div></section>
+<p class="feed-status" id="sponge-status" role="status"></p><p class="feed-status" id="prey-status" role="status"></p>
+</div></div></section>
 <aside class="panel"><div class="bar"><span><b class="mark">⌾</b> 個体情報</span><small>SPECIMEN</small></div><div class="spec"><div class="plate"><img id="specimen" alt="アオウミウシの模型"></div><h2>アオウミウシ</h2><p class="latin">Hypselodoris festiva</p><dl><div><dt>体色</dt><dd><b class="swatch"></b> <span id="body-color">青・黄</span></dd></div><div><dt>個体数</dt><dd><b id="population-count">—</b> <small>匹</small></dd></div><div><dt>観察水槽</dt><dd>TANK_01</dd></div></dl>
 <details class="population"><summary>種類・個体数を変更</summary>
   <div id="population-total" role="status"></div>

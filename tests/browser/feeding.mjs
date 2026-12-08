@@ -7,13 +7,24 @@ let browser
 try {
   await server.listen()
   browser=await chromium.launch()
+  const url='http://127.0.0.1:'+server.httpServer.address().port
+  const desktop=await browser.newPage({viewport:{width:1366,height:768},reducedMotion:'reduce'})
+  await desktop.goto(url)
+  await desktop.locator('#tank-status').waitFor({state:'detached',timeout:90000})
+  const desktopMenu=desktop.locator('.viewer #feed-menu summary')
+  const trigger=await desktopMenu.boundingBox(), tank=await desktop.locator('#tank').boundingBox()
+  assert(trigger && trigger.y>=0 && trigger.y+trigger.height<=tank.y)
+  await desktopMenu.click()
+  await desktop.getByRole('button',{name:'中央の岩'}).click()
+  assert.match(await desktop.locator('#sponge-status').textContent(),/カイメン/)
+  await desktop.close()
   const page=await browser.newPage({viewport:{width:900,height:780},hasTouch:true,reducedMotion:'reduce'})
   const errors=[]
   page.on('pageerror',error=>errors.push(error.message))
   await page.addInitScript(()=>localStorage.setItem('umiushi-population-v1',JSON.stringify([
     {kind:'blue',number:1},{kind:'dragon',number:6},
   ])))
-  await page.goto('http://127.0.0.1:'+server.httpServer.address().port)
+  await page.goto(url)
   await page.locator('#tank-status').waitFor({state:'detached',timeout:90000})
   const menu=page.locator('#feed-menu summary')
   const status=page.locator('#sponge-status')
@@ -35,6 +46,7 @@ try {
   await menu.click()
   assert(await page.getByRole('button',{name:'中央の岩'}).isDisabled())
   await page.setViewportSize({width:390,height:844})
+  await page.locator('.viewer .observation-controls #feed-menu[open]').waitFor()
   await page.getByRole('button',{name:'夜',exact:true}).tap()
   await page.getByRole('button',{name:'水面にクラゲを浮かべる'}).tap()
   assert.equal(await page.locator('#specimen-select').inputValue(),'#006')

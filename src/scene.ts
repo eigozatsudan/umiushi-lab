@@ -120,9 +120,15 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
   const selectionCaption=document.getElementById('selection-caption')!
   const compactLayout=matchMedia('(max-width: 780px), (orientation: landscape) and (max-width: 1024px) and (max-height: 520px)')
   const observationControls=document.querySelector<HTMLElement>('.observation-controls')!
+  const feedingControls=document.querySelector<HTMLElement>('.feeding-controls')!
   function placeObservationControls() {
-    if (compactLayout.matches) viewer.append(observationControls)
-    else document.querySelector('aside .spec')!.prepend(observationControls)
+    if (compactLayout.matches) {
+      viewer.append(observationControls)
+      observationControls.append(feedingControls)
+    } else {
+      viewer.insertBefore(feedingControls,viewport)
+      document.querySelector('aside .spec')!.prepend(observationControls)
+    }
   }
   placeObservationControls()
   compactLayout.addEventListener('change',placeObservationControls)

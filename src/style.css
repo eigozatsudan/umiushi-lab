@@ -108,6 +108,16 @@
 #feed-menu button:disabled { opacity:.5; cursor:default; }
 .feed-status { margin:0; color:var(--mint); font-size:12px; }
 .feed-status:empty { display:none; }
+.feeding-controls { display:grid; gap:6px; }
+.viewer > .feeding-controls { padding:6px 19px; border-bottom:1px solid var(--border); }
+.viewer > .feeding-controls #feed-menu { border-top:0; }
+.viewer > .feeding-controls summary {
+  width:fit-content; padding:8px 14px; color:var(--mint); background:#173338;
+  border:1px solid #315c5d; border-radius:5px; font-weight:600;
+}
+.viewer > .feeding-controls summary:hover, .viewer > .feeding-controls summary:focus-visible { border-color:var(--mint); }
+.viewer > .feeding-controls #feed-menu[open] summary { margin-bottom:8px; }
+.viewer > .feeding-controls button { min-height:38px; }
 @media (min-width: 781px) {
   .plate img { height: 132px; }
   .spec h2 { line-height: 1.35; }
