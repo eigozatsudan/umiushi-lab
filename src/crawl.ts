@@ -68,9 +68,11 @@ export function createCrawl(slug: T.Group, aquarium: ReturnType<typeof createAqu
     return true
   }
 
-  function advance(seconds: number, leaderProgress?: number, canStart = () => true) {
+  function advance(seconds: number, leaderProgress?: number, canStart = () => true, crawlerCount = 1) {
     const gap = leaderProgress === undefined ? length : ((leaderProgress-distance/length+1)%1)*length
-    const pace = T.MathUtils.smoothstep(gap, 3.48*scale, 4.14*scale)
+    // Leave enough room for a full tank to keep circulating at its average spacing.
+    const spacing = length / Math.max(1,crawlerCount)
+    const pace = T.MathUtils.smoothstep(gap, Math.min(3.48*scale,.88*spacing), Math.min(4.14*scale,.98*spacing))
     let remaining = seconds
     while (remaining > 0) {
       const step = Math.min(remaining, duration-boutTime)

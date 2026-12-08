@@ -3,7 +3,25 @@
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0b141b"><link rel="stylesheet" href="/src/style.css"><title>Umiushi Lab — 水槽観察室</title></head>
 <body>
 <header><div class="brand"><span class="logo">≋</span> Umiushi <em>Lab</em></div><span class="divider"></span><span class="subbrand">海洋生物観察システム</span><span class="online" role="status">読み込み中</span></header>
-<main><div class="eyebrow"><b></b> AQUARIUM MONITOR</div><h1>水槽観察室</h1>
+<main><div class="eyebrow"><b></b> AQUARIUM MONITOR</div>
+<div class="page-heading">
+  <h1>水槽観察室</h1>
+  <details class="release-notes">
+    <summary>更新履歴</summary>
+    <ol aria-label="機能追加の記録">
+      <li>
+        <time datetime="2026-12-08">2026年12月8日</time>
+        <h2>複数のタブで水槽の構成を共有</h2>
+        <p>「種類・個体数を変更」で増減すると、同じブラウザで開いている別のタブにも反映されます。個体を水槽から外した後も、その番号は観察スケッチに残り、新しい個体には別の番号が付きます。</p>
+      </li>
+      <li>
+        <time datetime="2026-12-08">2026年12月8日</time>
+        <h2>ウミウシの種類・個体数を変更</h2>
+        <p>「個体情報」から、7種類のウミウシを1匹ずつ増減できるようになりました。水槽全体で0〜12匹まで設定でき、次に同じブラウザで開いたときも、その構成で観察できます。</p>
+      </li>
+    </ol>
+  </details>
+</div>
 <div class="layout"><section class="viewer panel"><div class="bar"><span><i></i> ライブビュー</span><div class="view-tools" inert><button id="waterline" aria-pressed="false">水面から見る</button><button id="capture" disabled>撮影する</button></div></div>
 <div class="viewport" id="viewport"><div class="tank-status" id="tank-status" role="status">
   <span class="loading-ring" aria-hidden="true"></span>
@@ -14,7 +32,12 @@
 </div>
 <div class="actions" inert><span id="tank-controls" class="hint"><span id="tap-hint">タップで起こす</span><span>ドラッグ<span class="key-hint">・矢印キー</span>で回転</span><span class="mouse-hint">右ドラッグ・Shift＋矢印で移動</span><span class="touch-hint">2本指で移動・ズーム</span></span><div><button id="zoomout" title="縮小（−キー）" aria-label="縮小">−</button><button id="zoomin" title="拡大（＋キー）" aria-label="拡大">＋</button><button id="reset" title="視点をリセット" aria-label="視点をリセット">↺</button></div></div>
 <div class="observation-controls" inert><div class="id"><label for="specimen-select">観察個体</label> <span class="specimen-picker"><select id="specimen-select" disabled></select><span id="selection-caption" aria-hidden="true"></span></span></div><div class="spec-actions"><button id="focus">個体を観察</button><button id="wake">個体を起こす</button></div><p id="wake-status" role="status"></p></div></section>
-<aside class="panel"><div class="bar"><span><b class="mark">⌾</b> 個体情報</span><small>SPECIMEN</small></div><div class="spec"><div class="plate"><img id="specimen" alt="アオウミウシの模型"></div><h2>アオウミウシ</h2><p class="latin">Hypselodoris festiva</p><dl><div><dt>体色</dt><dd><b class="swatch"></b> <span id="body-color">青・黄</span></dd></div><div><dt>個体数</dt><dd><b id="population-count">—</b> <small>匹</small></dd></div><div><dt>観察水槽</dt><dd>TANK_01</dd></div></dl></div></aside></div>
+<aside class="panel"><div class="bar"><span><b class="mark">⌾</b> 個体情報</span><small>SPECIMEN</small></div><div class="spec"><div class="plate"><img id="specimen" alt="アオウミウシの模型"></div><h2>アオウミウシ</h2><p class="latin">Hypselodoris festiva</p><dl><div><dt>体色</dt><dd><b class="swatch"></b> <span id="body-color">青・黄</span></dd></div><div><dt>個体数</dt><dd><b id="population-count">—</b> <small>匹</small></dd></div><div><dt>観察水槽</dt><dd>TANK_01</dd></div></dl>
+<details class="population"><summary>種類・個体数を変更</summary>
+  <div id="population-total" role="status"></div>
+  <p id="population-notice" role="status"></p>
+  <div id="population-editor"></div>
+</details></div></aside></div>
 <section class="environment"><div class="envheading"><b></b><h2>水槽環境</h2><small>ENVIRONMENT</small></div><div class="envgrid"><article><label>水温</label><strong>24.0 <small>°C</small></strong><span>∿</span></article><article><label>塩分濃度</label><strong>34.0 <small>‰</small></strong><span>◈</span></article><article class="lighting-card"><label for="lighting">照明</label><select id="lighting" disabled><option value="day">昼</option><option value="dusk">夕暮れ</option><option value="night">夜</option></select></article></div></section>
 <section class="journal" aria-labelledby="journal-title">
   <div class="envheading"><b></b><h2 id="journal-title">観察スケッチ</h2></div>

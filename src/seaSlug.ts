@@ -378,5 +378,17 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
     }
     return {center,corners}
   }
-  return {slug, poseBody, settleOnGround, viewSamples, viewBounds}
+  function dispose() {
+    slug.removeFromParent()
+    const geometries=new Set<T.BufferGeometry>(), materials=new Set<T.Material>()
+    slug.traverse(part=>{
+      if (!(part instanceof T.Mesh)) return
+      geometries.add(part.geometry)
+      for (const material of Array.isArray(part.material) ? part.material : [part.material]) materials.add(material)
+    })
+    body.material.map?.dispose()
+    for (const geometry of geometries) geometry.dispose()
+    for (const material of materials) material.dispose()
+  }
+  return {slug, poseBody, settleOnGround, viewSamples, viewBounds, dispose}
 }

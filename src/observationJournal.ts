@@ -13,21 +13,21 @@ function isReadableCard(card:Partial<Observation>|null):card is Observation {
     typeof card.time==='number' && Number.isFinite(new Date(card.time).getTime())
 }
 
-function openJournal(): Promise<IDBDatabase> {
+function openJournal(upgrade:boolean): Promise<IDBDatabase> {
   return new Promise((resolve,reject)=>{
-    const request = indexedDB.open('umiushi-observations',2)
+    const request = upgrade ? indexedDB.open('umiushi-observations',2) : indexedDB.open('umiushi-observations')
     request.onupgradeneeded = event=>{
       const cards=event.oldVersion===0 ? request.result.createObjectStore('cards',{autoIncrement:true})
         : request.transaction!.objectStore('cards')
-      cards.createIndex('time','time')
+      if (request.result.version>=2) cards.createIndex('time','time')
     }
     request.onsuccess = ()=>resolve(request.result)
     request.onerror = ()=>reject(request.error)
   })
 }
 
-async function useCards<T>(mode:IDBTransactionMode, operation:(cards:IDBObjectStore)=>IDBRequest<T>):Promise<T> {
-  const db = await openJournal()
+async function useCards<T>(mode:IDBTransactionMode, operation:(cards:IDBObjectStore)=>IDBRequest<T>, upgrade=true):Promise<T> {
+  const db = await openJournal(upgrade)
   try {
     const transaction = db.transaction('cards',mode)
     const request = operation(transaction.objectStore('cards'))
@@ -38,6 +38,22 @@ async function useCards<T>(mode:IDBTransactionMode, operation:(cards:IDBObjectSt
   } finally {
     db.close()
   }
+}
+
+export async function highestObservedNumber() {
+  let highest=0
+  await useCards('readonly',cards=>{
+    const request=cards.openCursor()
+    request.onsuccess=()=>{
+      const cursor=request.result
+      if (!cursor) return
+      const match=/^#(\d+)\s/.exec(cursor.value?.specimen ?? '')
+      if (match && Number.isSafeInteger(Number(match[1]))) highest=Math.max(highest,Number(match[1]))
+      cursor.continue()
+    }
+    return request
+  },false)
+  return highest
 }
 
 type PagePosition = { time:IDBValidKey, id:IDBValidKey }

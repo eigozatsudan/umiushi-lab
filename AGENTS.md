@@ -6,6 +6,8 @@ Umiushi Lab is a Three.js aquarium written in TypeScript. Start in `src/main.ts`
 
 The visual assets are procedural. Edit `src/aquarium.ts` for tank geometry, `src/seaSlug.ts` for body shape, and `src/slugDetails.ts` for markings and appendages. Species names and traits live in `src/species.ts`. Movement is split between `src/crawl.ts` for crawling and swimming and `src/surfaceDrift.ts` for surface drift.
 
+When adding a user-facing feature, prepend a dated Japanese entry to the 更新履歴 list in `index.html`. Describe what the user can do and where to find it.
+
 ## Development Commands
 
 Use the Node.js version in `.nvmrc` to run the TypeScript-backed tests directly. Run commands from the repository root.

@@ -13,10 +13,27 @@ import {addMoonReflection, createWaterLight} from './waterLight'
 import {lightingForHour, lightingPresets} from './lighting'
 import {createSnail} from './snail'
 import {species, type Species} from './species'
-import {createSurfaceDrift} from './surfaceDrift'
+import {createSurfaceDrift, freeSurfaceOffset} from './surfaceDrift'
 import {createSeaSlug} from './seaSlug'
+import {setupPopulationEditor} from './population'
+import {initialResidents, populationLimit, readPopulation} from './populationStore'
 
-export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): CaptureObservation {
+// Place a new resident in the widest open stretch of its circular path.
+function openPosition(progress:number[]) {
+  if (!progress.length) return Math.random()
+  progress.sort((a,b)=>a-b)
+  let widest=0, middle=0
+  for (let i=0;i<progress.length;i++) {
+    const gap=(progress[i+1] ?? progress[0]+1)-progress[i]
+    if (gap>widest) {
+      widest=gap
+      middle=(progress[i]+gap/2)%1
+    }
+  }
+  return middle
+}
+
+export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): Promise<CaptureObservation> {
   const mobile = matchMedia('(pointer: coarse), (max-width: 780px)')
   const renderer = new T.WebGLRenderer({canvas, alpha:true, antialias:true, powerPreference:'low-power'})
   renderer.shadowMap.enabled = true
@@ -109,42 +126,59 @@ export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): C
   // Keep the specimen portraits in daylight while the tank follows local time at startup.
   lighting.value = lightingForHour(new Date().getHours())
   applyLighting()
-  const residents: Species[]=['blue','blue','blue','dancer','leaf','dragon','anna','exoptata','verconis']
-  const count=residents.length
+  const residents=await readPopulation().catch(initialResidents)
   const start=Math.random()
-  const groundCount=residents.filter(kind=>kind!=='dragon').length
+  const groundCount=residents.filter(({kind})=>kind!=='dragon').length
+  const surfaceCount=residents.length-groundCount
   const initialRests=createRestSchedule(groundCount)
-  let groundIndex=0
+  let groundIndex=0, surfaceIndex=0, surfaceTime=0
   const reduced=matchMedia('(prefers-reduced-motion: reduce)')
-  const specimens=residents.map((kind,index)=>{
+  function createSpecimen(kind:Species,number:number,position:number,rest?:number) {
     const info=species[kind]
-    const model=createSeaSlug(index,kind)
+    const model=createSeaSlug(number-1,kind)
     const {slug}=model
     slug.traverse(part => {
       if (!(part instanceof T.Mesh)) return
       part.castShadow = part.receiveShadow = true
       if (part.material instanceof T.MeshStandardMaterial) addMoonReflection(part.material,moonReflection)
     })
-    const drift=kind==='dragon' ? createSurfaceDrift(slug) : undefined
-    const crawl=drift ? undefined : createCrawl(slug,aquarium,(start+groundIndex/groundCount)%1,initialRests[groundIndex++],info.swims,.45)
-    const phase=index*2*Math.PI/count
+    const drift=kind==='dragon' ? createSurfaceDrift(slug,position,surfaceTime) : undefined
+    const crawl=drift ? undefined : createCrawl(slug,aquarium,position,rest,info.swims,.45)
+    const phase=position*2*Math.PI
     crawl?.advance(0)
     model.poseBody(phase,.08)
     if(drift) drift.advance(0,reduced.matches)
     else model.settleOnGround(heightAt)
-    const id='#'+String(index+1).padStart(3,'0')
-    selector.add(new Option(id+'　'+info.name,String(index)))
-    return {...model, crawl, drift, phase, photo: '', id, info, kind}
+    const id='#'+String(number).padStart(3,'0')
+    return {...model, crawl, drift, phase, photo:'', id, number, info, kind}
+  }
+  const specimens=residents.map(({kind,number})=>{
+    if (kind==='dragon') {
+      const slot=Math.floor(surfaceIndex++*populationLimit/surfaceCount)
+      return createSpecimen(kind,number,(start+slot/populationLimit)%1)
+    }
+    const position=(start+groundIndex/groundCount)%1
+    return createSpecimen(kind,number,position,initialRests[groundIndex++])
   })
-  const surfaceSwimmer=specimens.find(specimen=>specimen.drift)!
+  type Specimen=ReturnType<typeof createSpecimen>
   const water=aquarium.waterSurface.material.uniforms
-  const crawlers=specimens.flatMap(({crawl})=>crawl ? [crawl] : [])
-  const roots=specimens.map(specimen=>specimen.slug)
+  function surfaceSwimmer() {
+    return selected?.drift ? selected : specimens.find(specimen=>specimen.drift)
+  }
+  type Crawl=ReturnType<typeof createCrawl>
+  const leaders=new Map<Crawl,Crawl>()
+  const roots:T.Group[]=[]
+  function updateRoster() {
+    roots.splice(0,roots.length,...specimens.map(specimen=>specimen.slug))
+    selector.replaceChildren(...specimens.map(({id,info})=>new Option(id+'　'+info.name,id)))
+    const crawlers=specimens.flatMap(({crawl})=>crawl ? [crawl] : []).sort((a,b)=>a.progress-b.progress)
+    leaders.clear()
+    if (crawlers.length>1) crawlers.forEach((crawl,i)=>leaders.set(crawl,crawlers[(i+1)%crawlers.length]))
+  }
+  updateRoster()
   scene.add(tank,...roots,room.group)
   scene.background = roomBackground
-  let selected=specimens[0]
-  document.getElementById('population-count')!.textContent=String(specimens.length)
-  selector.disabled=false
+  let selected:Specimen|undefined
   let following=false
   const movement=new T.Vector3()
   const camera=new T.PerspectiveCamera(35,1,.1,80)
@@ -192,7 +226,7 @@ export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): C
   let specimenCorners:T.Vector3[]=[]
   const centerOffset=new T.Vector3()
   const targetCenter=new T.Vector3()
-  function measureSpecimen() {
+  function measureSpecimen(selected:Specimen) {
     const {center,corners}=selected.viewBounds()
     specimenCorners=corners
     centerOffset.copy(center).sub(selected.slug.position)
@@ -207,12 +241,12 @@ export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): C
   const marker=document.getElementById('specimen-marker')!
   const markerBounds=new T.Box2(), screenPoint=new T.Vector2()
   let markerUntil=0
-  function indicateSelection() {
+  function indicateSelection(selected:Specimen) {
     marker.textContent=selected.id
     markerUntil=performance.now()+2400
   }
   function updateMarker(time:number) {
-    if (!markerUntil) return
+    if (!markerUntil || !selected) return
     if (following || time>=markerUntil) {
       marker.hidden=true
       markerUntil=0
@@ -263,7 +297,7 @@ export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): C
     viewZoom.reset()
     setWaterline(atWaterline)
     controls.minDistance=2.2
-    if (atWaterline) controls.target.copy(surfaceSwimmer.slug.position)
+    if (atWaterline) controls.target.copy(surfaceSwimmer()?.slug.position ?? new T.Vector3(0,waterBounds.max.y,0))
     else controls.target.copy(overview.target)
     const distance=framingDistance()
     camera.position.copy(controls.target)
@@ -303,12 +337,12 @@ export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): C
   new ResizeObserver(()=>{resize()}).observe(canvas.parentElement!)
   document.getElementById('reset')!.onclick=()=>reset()
   waterlineButton.onclick=()=>reset(!waterlineView)
-  function startSearch(center:T.Vector3,from:T.Vector3,allowHidden:number) {
+  function startSearch(selected:Specimen,center:T.Vector3,from:T.Vector3,allowHidden:number) {
     const samples=selected.viewSamples()
     return startObservationSearch(center.clone(),specimenDistance,from.clone(),samples,
       sightLines(selected.slug),samples.length-allowHidden)
   }
-  let gestureSpecimen=selected
+  let gestureSpecimen:Specimen|undefined
   controls.addEventListener('start',()=>{
     // OrbitControls emits another start when a finger joins or leaves a pinch.
     if (interacting) return
@@ -331,19 +365,20 @@ export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): C
     checkViewIn=0
   })
   function focus(){
+    if (!selected) return
     stopOrbit()
     setWaterline(false)
     following=true
     viewZoom.reset()
     controls.minDistance=1.1
-    measureSpecimen()
+    measureSpecimen(selected)
     controls.target.copy(selected.slug.position).add(centerOffset)
     tank.updateWorldMatrix(true,true)
     // Look across the head and tail, with enough elevation to separate paired folds and cerata.
     const elevation = selected.drift ? 2.3 : selected.kind==='leaf' ? 1.5 : .85
     const preferred = new T.Vector3(.28,elevation,1).normalize()
       .applyAxisAngle(camera.up,selected.slug.rotation.y)
-    search=startSearch(controls.target,preferred,0)
+    search=startSearch(selected,controls.target,preferred,0)
     const complete=search.advance()
     const clear=search.direction
     camera.position.copy(controls.target).addScaledVector(clear,specimenDistance(clear))
@@ -361,6 +396,7 @@ export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): C
   const wakeStatus=document.getElementById('wake-status')!
   let clearStatus=0
   function showPortrait() {
+    if (!selected) return
     moonReflection.value=0
     selected.photo ||= takePortrait(selected.slug)
     if (selected.photo) specimenImage.src=selected.photo
@@ -369,9 +405,11 @@ export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): C
   function renderView(time:number) {
     inspectionLight.intensity=2.4*T.MathUtils.clamp((lightUntil-time)/1000,0,1)
     moonReflection.value=lighting.value==='night' ? 1 : 0
-    const swimmer=surfaceSwimmer.slug
-    water.swimmer.value.copy(swimmer.position)
-    water.heading.value.set(Math.cos(swimmer.rotation.y),-Math.sin(swimmer.rotation.y))
+    const swimmer=surfaceSwimmer()?.slug
+    if (swimmer) {
+      water.swimmer.value.copy(swimmer.position)
+      water.heading.value.set(Math.cos(swimmer.rotation.y),-Math.sin(swimmer.rotation.y))
+    } else water.swimmer.value.set(0,0,0)
     updateMarker(time)
     room.updateView(camera)
     renderer.render(scene,camera)
@@ -381,30 +419,71 @@ export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): C
       onFirstFrame=undefined
     }
   }
-  function select(index:number){
-    selected=specimens[index]
-    selector.selectedIndex=index
+  function select(specimen:Specimen|undefined){
+    selected=specimen
+    selector.disabled=!selected
+    document.querySelector<HTMLButtonElement>('#focus')!.disabled=!selected
+    document.querySelector<HTMLButtonElement>('#wake')!.disabled=!selected
+    const plate=document.querySelector<HTMLElement>('.spec .plate')!
+    const swatch=document.querySelector<HTMLElement>('.swatch')!
+    plate.hidden=swatch.hidden=!selected
+    wakeStatus.textContent=''
+    if (!selected) {
+      if (following) reset()
+      selectionCaption.textContent='個体なし'
+      marker.hidden=true
+      markerUntil=0
+      specimenImage.removeAttribute('src')
+      document.querySelector('.spec h2')!.textContent='ウミウシはいません'
+      document.querySelector('.spec .latin')!.textContent=''
+      document.getElementById('body-color')!.textContent='—'
+      return
+    }
+    selector.value=selected.id
     selectionCaption.replaceChildren(selected.id+'　')
     selected.info.name.split('・').forEach((part,i)=>{
       if (i) selectionCaption.append('・',document.createElement('wbr'))
       selectionCaption.append(part)
     })
     showPortrait()
-    wakeStatus.textContent=''
     specimenImage.alt=selected.info.name+'の模型'
     document.querySelector('.spec h2')!.textContent=selected.info.name
     document.querySelector('.spec .latin')!.textContent=selected.info.latin
     document.getElementById('body-color')!.textContent=selected.info.colors
     const [first,second]=selected.info.swatch
-    document.querySelector<HTMLElement>('.swatch')!.style.background=
+    swatch.style.background=
       `linear-gradient(90deg,${first} 55%,${second} 55%)`
     if(following) focus()
-    else indicateSelection()
+    else indicateSelection(selected)
     // Present the live view in the same turn as the offscreen portrait.
     if (!renderer.getContext().isContextLost()) renderView(performance.now())
   }
-  select(0)
-  selector.onchange=()=>select(selector.selectedIndex)
+  select(specimens[0])
+  selector.onchange=()=>select(specimens[selector.selectedIndex])
+  setupPopulationEditor(specimens,()=>selected?.number,saved=>{
+    if (saved.length===specimens.length && saved.every(({kind,number},i)=>
+      specimens[i].kind===kind && specimens[i].number===number)) return
+    for (const specimen of specimens.slice()) {
+      if (saved.some(({number,kind})=>number===specimen.number && kind===specimen.kind)) continue
+      specimens.splice(specimens.indexOf(specimen),1)
+      specimen.dispose()
+    }
+    for (const {kind,number} of saved) {
+      if (specimens.some(specimen=>specimen.number===number)) continue
+      const position=kind==='dragon'
+        ? freeSurfaceOffset(start,specimens.flatMap(({drift})=>drift ? [drift.offset] : []),populationLimit)
+        : openPosition(specimens.flatMap(({crawl})=>crawl ? [crawl.progress] : []))
+      const added=createSpecimen(kind,number,position)
+      specimens.push(added)
+      scene.add(added.slug)
+    }
+    updateRoster()
+    search=undefined
+    turnTo=undefined
+    checkViewIn=0
+    if (selected && specimens.includes(selected)) selector.value=selected.id
+    else select(specimens[0])
+  })
   function zoom(factor:number){
     const offset=camera.position.clone().sub(controls.target)
     offset.setLength(T.MathUtils.clamp(offset.length()*factor,controls.minDistance,controls.maxDistance))
@@ -437,6 +516,7 @@ export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): C
     return true
   }
   function wakeSelected() {
+    if (!selected) return
     const started=selected.drift?.wake() ?? selected.crawl?.wake(true)
     if(started && selected.crawl) timeSinceStart=0
     if (reduced.matches) {
@@ -446,11 +526,11 @@ export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): C
     }
   }
   document.getElementById('wake')!.onclick=wakeSelected
-  const pickables = [...roots,...aquarium.surfaces,aquarium.seaweed.group,snail.group]
+  const scenery = [...aquarium.surfaces,aquarium.seaweed.group,snail.group]
   onTankTap(canvas,(x,y)=>{
     const rect=canvas.getBoundingClientRect()
     picker.setFromCamera(new T.Vector2((x-rect.left)/rect.width*2-1,1-(y-rect.top)/rect.height*2),camera)
-    const hit=picker.intersectObjects(pickables,true)[0]
+    const hit=picker.intersectObjects([...roots,...scenery],true)[0]
     if (lighting.value==='night') {
       const point=hit?.point ?? picker.ray.intersectBox(waterBounds,new T.Vector3())
       if (point) {
@@ -463,7 +543,7 @@ export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): C
       let root:T.Object3D|null=hit.object
       while(root && root.parent!==scene) root=root.parent
       const index=roots.findIndex(slug=>slug===root)
-      if(index>=0 && specimens[index]!==selected) select(index)
+      if(index>=0 && specimens[index]!==selected) select(specimens[index])
     }
     wakeSelected()
     ripple.style.left=(x-rect.left)+'px'
@@ -476,14 +556,14 @@ export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): C
   })
   const viewOffset = new T.Vector3()
   const orbit = new T.Spherical(), goalOrbit = new T.Spherical()
-  function followView(seconds:number) {
+  function followView(selected:Specimen,seconds:number) {
     const distance=viewOffset.subVectors(camera.position,controls.target).length()
     viewOffset.normalize()
     checkViewIn-=seconds
     if (!search && !turnTo && checkViewIn<=0) {
-      measureSpecimen()
+      measureSpecimen(selected)
       targetCenter.copy(selected.slug.position).add(centerOffset)
-      search=startSearch(targetCenter,viewOffset,1)
+      search=startSearch(selected,targetCenter,viewOffset,1)
     }
     if (search && search.advance()) {
       const clear=search.direction
@@ -511,15 +591,15 @@ export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): C
     const seconds=previous===0?0:Math.min((time-previous)/1000,.1)
     previous=time
     timeSinceStart+=seconds
-    movement.copy(selected.slug.position)
-    let groundIndex=0
+    surfaceTime+=seconds
+    if (following && selected) movement.copy(selected.slug.position)
     for(const specimen of specimens){
       let activity=0, swim=0, stroke=0
       if(specimen.drift){
         activity=specimen.drift.advance(seconds,reduced.matches)
       }else if(specimen.crawl){
-        const leader=crawlers[(++groundIndex)%crawlers.length]
-        activity=specimen.crawl.advance(seconds,leader.progress,allowAutomaticStart)
+        const leader=leaders.get(specimen.crawl)
+        activity=specimen.crawl.advance(seconds,leader?.progress,allowAutomaticStart,leaders.size)
         swim=specimen.crawl.swim
         stroke=specimen.crawl.stroke
       }
@@ -527,11 +607,11 @@ export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): C
       specimen.poseBody(specimen.phase,reduced.matches ? .08 : .08+.92*Math.max(activity,stroke),specimen.drift?.crossflow)
       if(specimen.crawl) specimen.settleOnGround(heightAt,swim)
     }
-    if(following){
+    if(following && selected){
       movement.subVectors(selected.slug.position,movement)
       camera.position.add(movement)
       controls.target.add(movement)
-      if (autoView && !interacting) followView(seconds)
+      if (autoView && !interacting) followView(selected,seconds)
     }
     if (!reduced.matches) {
       snail.advance(seconds)
@@ -571,7 +651,7 @@ export function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): C
     renderView(performance.now())
     return {
       view:following ? 'specimen' : waterlineView ? 'waterline' : 'overview',
-      specimen:selected.id+' '+selected.info.name,lighting:lighting.selectedOptions[0].text,time:Date.now(),
+      specimen:selected ? selected.id+' '+selected.info.name : 'なし',lighting:lighting.selectedOptions[0].text,time:Date.now(),
     }
   }
 }

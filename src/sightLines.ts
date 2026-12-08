@@ -49,21 +49,32 @@ function indexMesh(mesh:T.Mesh) {
 }
 
 export function createSightLines(scenery:T.Object3D[], residents:T.Group[]) {
-  const staticTrees=new Map<T.BufferGeometry,ReturnType<typeof indexMesh>>()
-  const entries = [...scenery,...residents].flatMap(root=>{
+  const staticTrees=new WeakMap<T.BufferGeometry,ReturnType<typeof indexMesh>>()
+  function indexRoot(root:T.Object3D) {
     const meshes:T.Mesh[]=[]
     root.traverse(part=>{if (part instanceof T.Mesh) meshes.push(part)})
     return meshes.map(mesh=>{
       const weights=mesh.morphTargetInfluences ?? []
       const tree=staticTrees.get(mesh.geometry) ?? indexMesh(mesh)
       if (!weights.length) staticTrees.set(mesh.geometry,tree)
-      return {root,mesh,tree,sphere:new T.Sphere(),inverse:new T.Matrix4(),
+      return {mesh,tree,sphere:new T.Sphere(),inverse:new T.Matrix4(),
         weights:weights.slice(),version:(mesh.geometry.getAttribute('position') as T.BufferAttribute).version}
     })
-  })
+  }
+  const sceneryEntries=scenery.flatMap(indexRoot)
+  const residentEntries=new WeakMap<T.Group,ReturnType<typeof indexRoot>>()
   // Broad-phase bounds and transforms are shared by all rays in one search.
   return (selected?:T.Group)=>{
-    const blockers=entries.filter(entry=>entry.root!==selected)
+    const blockers=sceneryEntries.slice()
+    for (const root of residents) {
+      if (root===selected) continue
+      let entries=residentEntries.get(root)
+      if (!entries) {
+        entries=indexRoot(root)
+        residentEntries.set(root,entries)
+      }
+      blockers.push(...entries)
+    }
     for (const {mesh,sphere,inverse} of blockers) {
       mesh.updateWorldMatrix(true,false)
       if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere()

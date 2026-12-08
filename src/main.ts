@@ -15,7 +15,7 @@ async function openAquarium() {
     // Let the browser paint the status before generating the models on the main thread.
     await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())))
     errorMessage = '3D 表示を開始できませんでした。WebGL 2 対応ブラウザで開いてください。'
-    capture = startScene(canvas,()=>{
+    capture = await startScene(canvas,()=>{
       status.remove()
       controls.forEach(control=>control.inert=false)
     })

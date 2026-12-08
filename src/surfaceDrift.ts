@@ -1,9 +1,25 @@
-import type {Group} from 'three'
+import {EllipseCurve, Vector2, type Group} from 'three'
 
-export function createSurfaceDrift(slug: Group, start = Math.random()) {
+// Twelve equal arc-length slots on this orbit leave clearance for the posed models at either end.
+const radiusX=3.7, radiusZ=1.99
+const orbit=new EllipseCurve(0,0,radiusX,radiusZ)
+
+export function freeSurfaceOffset(origin:number,occupied:number[],capacity:number) {
+  let best=origin, clearance=-1
+  for (let i=0;i<capacity;i++) {
+    const candidate=(origin+i/capacity)%1
+    const gap=Math.min(...occupied.map(offset=>{
+      const distance=Math.abs(offset-candidate)
+      return Math.min(distance,1-distance)
+    }))
+    if (gap>clearance) { best=candidate; clearance=gap }
+  }
+  return best
+}
+
+export function createSurfaceDrift(slug: Group, start = Math.random(), elapsed = 0) {
   const seed = start * 2 * Math.PI
-  let angle = seed
-  let elapsed = 0
+  const point=new Vector2()
   let swellTime = 0
   let tapAge = Infinity
   let initialResponse = 0
@@ -19,15 +35,10 @@ export function createSurfaceDrift(slug: Group, start = Math.random()) {
     elapsed += seconds
     tapAge += seconds
     const current = .5 + .3*Math.sin(elapsed*.11 + seed) + .2*Math.sin(elapsed*.043 - seed)
-    angle += seconds * (.048 + .032*current)
-    // Vary the width and shear of the circulation as the current shifts.
-    const radiusX = 2.52 + .28*Math.sin(elapsed*.039+seed)
-    const radiusZ = 1.28 + .16*Math.sin(elapsed*.057-seed)
-    const shear = .25*Math.sin(elapsed*.066+seed)
-    const x = radiusX*Math.cos(angle)
-    const z = radiusZ*Math.sin(angle) + shear*Math.cos(angle)
-    const dx = -radiusX*Math.sin(angle)
-    const dz = radiusZ*Math.cos(angle) - shear*Math.sin(angle)
+    // All residents ride the same current, including those added after the scene started.
+    const progress=(start+.01*elapsed+.018*Math.sin(elapsed*.08))%1
+    const {x,y:z}=orbit.getPointAt(progress,point)
+    const dx=-radiusX*z/radiusZ, dz=radiusZ*x/radiusX
     // A passing swell carries the floating animal down briefly, then releases it.
     // Keep the current depth when reduced motion is enabled mid-swell.
     if (!reducedMotion) swellTime += seconds
@@ -57,5 +68,5 @@ export function createSurfaceDrift(slug: Group, start = Math.random()) {
     tapAge=0
     return true
   }
-  return {advance,wake,get crossflow(){ return crossflow }}
+  return {advance,wake,offset:start,get crossflow(){ return crossflow }}
 }

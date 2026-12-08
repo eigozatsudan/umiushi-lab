@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {Vector3} from 'three'
 import {createAquarium} from '../src/aquarium.ts'
 import {createCrawl} from '../src/crawl.ts'
-import {createSurfaceDrift} from '../src/surfaceDrift.ts'
+import {createSurfaceDrift, freeSurfaceOffset} from '../src/surfaceDrift.ts'
 import {createSeaSlug} from '../src/seaSlug.ts'
 import {createGroundHeight} from '../src/ground.ts'
 
@@ -103,7 +103,7 @@ for(let tick=0;tick<2400;tick++){
     belowSurface = false
     returnsToSurface++
   }
-  assert(Math.abs(x)<3 && Math.abs(z)<1.8)
+  assert(Math.abs(x)<=3.7 && Math.abs(z)<=1.99)
 }
 assert(returnsToSurface>=15)
 drift.wake()
@@ -127,3 +127,39 @@ const before=response.advance(55/60,false)
 assert(response.wake())
 assert(Math.abs(response.advance(0,false)-before)<1e-8)
 assert(response.advance(1/60,false)>before)
+
+// Fill the moving orbit, including replacements added well after startup.
+const swimmers=[]
+const origin=.37
+let elapsed=0
+function addDrifter() {
+  const offset=freeSurfaceOffset(origin,swimmers.map(({drift})=>drift.offset),12)
+  const model=createSeaSlug(0,'dragon')
+  swimmers.push({model,drift:createSurfaceDrift(model.slug,offset,elapsed)})
+}
+for (let tick=0;tick<1200;tick++) {
+  if (tick===500) swimmers.splice(3,1)
+  if (swimmers.length<12) addDrifter()
+  elapsed+=.25
+  for (const {model,drift} of swimmers) {
+    const activity=drift.advance(.25,false)
+    // Sample the actual posed mesh at both sharp ends of the orbit and after additions.
+    if (tick%57===0) {
+      model.poseBody(elapsed,activity,drift.crossflow)
+      model.slug.updateMatrixWorld()
+      model.slug.traverse(part=>{
+        if (!part.isMesh) return
+        for (let i=0;i<part.geometry.attributes.position.count;i++) {
+          part.getVertexPosition(i,point).applyMatrix4(part.matrixWorld)
+          assert(point.distanceTo(model.slug.position)<.70)
+          assert(Math.abs(point.x)<4.49 && Math.abs(point.z)<2.74)
+        }
+      })
+    }
+  }
+  for (let i=0;i<swimmers.length;i++) for (let j=0;j<i;j++) {
+    const a=swimmers[i].model.slug.position, b=swimmers[j].model.slug.position
+    assert(Math.hypot(a.x-b.x,a.z-b.z)>1.40,'Each pair must clear both posed models')
+  }
+}
+console.log('Twelve surface drifters stay separated through additions, replacements and full orbits')
