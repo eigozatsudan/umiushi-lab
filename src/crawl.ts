@@ -96,7 +96,9 @@ export function createCrawl(slug: T.Group, aquarium: ReturnType<typeof createAqu
     return true
   }
 
-  function advance(seconds: number, leaderProgress?: number, canStart = () => true, crawlerCount = 1) {
+  const candidate=new T.Vector3()
+  function advance(seconds: number, leaderProgress?: number, canStart = () => true, crawlerCount = 1,
+    canMove?:(from:T.Vector3,to:T.Vector3)=>boolean) {
     const gap = leaderProgress === undefined ? length : ((leaderProgress-distance/length+1)%1)*length
     // Leave enough room for a full tank to keep circulating at its average spacing.
     const spacing = length / Math.max(1,crawlerCount)
@@ -108,7 +110,8 @@ export function createCrawl(slug: T.Group, aquarium: ReturnType<typeof createAqu
       const step = Math.min(remaining, duration-boutTime)
       const effort = activityAt(boutTime + step/2)
       const pulse = Math.sin((elapsed + step/2) * .8)
-      const travel=Math.min(roomToMove,step * pace * effort * (.0575 + .01 * pulse + .15 * swimAmount()))
+      let travel=Math.min(roomToMove,step * pace * effort * (.0575 + .01 * pulse + .15 * swimAmount()))
+      if (canMove && travel>0 && !canMove(slug.position,path.getPointAt(((distance+travel)%length)/length,candidate))) travel=0
       distance = (distance + travel) % length
       roomToMove-=travel
       elapsed += step

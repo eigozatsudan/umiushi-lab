@@ -14,6 +14,7 @@ import {lightingForHour, lightingPresets} from './lighting'
 import {createSnail} from './snail'
 import {species, type Species} from './species'
 import {createSurfaceDrift, freeSurfaceOffset} from './surfaceDrift'
+import {createSpongeMeal, createSurfaceMeal} from './feeding'
 import {createSeaSlug} from './seaSlug'
 import {setupPopulationEditor} from './population'
 import {initialResidents, populationLimit, readPopulation} from './populationStore'
@@ -166,14 +167,43 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
     return createSpecimen(kind,number,position,initialRests[groundIndex++])
   })
   type Specimen=ReturnType<typeof createSpecimen>
+  let sponge:{eater:Specimen, meal:ReturnType<typeof createSpongeMeal>}|undefined
+  let jelly:{eater:Specimen, meal:NonNullable<ReturnType<typeof createSurfaceMeal>>}|undefined
+  const feedMenu=document.querySelector<HTMLDetailsElement>('#feed-menu')!
+  const spongeStatus=document.getElementById('sponge-status')!
+  const preyStatus=document.getElementById('prey-status')!
+  const spongeHint=document.getElementById('sponge-hint')!
+  const rockButtons=Array.from(feedMenu.querySelectorAll<HTMLButtonElement>('[data-rock]'))
+  const floatPrey=document.querySelector<HTMLButtonElement>('#float-prey')!
+  const feedingRocks=[aquarium.leftRock,aquarium.centerRock,aquarium.rightRock]
+  function refreshFood() {
+    const hasBlue=specimens.some(specimen=>specimen.kind==='blue')
+    for (const button of rockButtons) button.disabled=!hasBlue || (!!sponge && !sponge.meal.waiting)
+    spongeHint.textContent=!hasBlue ? 'カイメンを食べるアオウミウシがいません。'
+      : sponge?.meal.waiting ? '通り道が空くのを待っています。別の岩に置き直せます。'
+      : sponge ? 'アオウミウシの給餌中です。' : 'カイメンを置く岩を、水槽か下のボタンで選んでください。'
+    floatPrey.disabled=!!jelly || !specimens.some(specimen=>specimen.drift)
+  }
   function surfaceSwimmer() {
     return selected?.drift ? selected : specimens.find(specimen=>specimen.drift)
   }
   type Crawl=ReturnType<typeof createCrawl>
   const leaders=new Map<Crawl,Crawl>()
+  const groundResidents:T.Group[]=[]
   const roots:T.Group[]=[]
   function updateRoster() {
+    for (const feeding of [sponge,jelly]) {
+      if (feeding && !specimens.includes(feeding.eater)) {
+        feeding.meal.dispose()
+        const status=feeding===sponge ? spongeStatus : preyStatus
+        status.textContent=feeding.eater.id+' が水槽から離れたため、給餌を終了しました。'
+        if (feeding===sponge) sponge=undefined
+        else jelly=undefined
+      }
+    }
+    refreshFood()
     surfaceSwimmers.splice(0,surfaceSwimmers.length,...specimens.filter(specimen=>specimen.drift).map(specimen=>specimen.slug))
+    groundResidents.splice(0,groundResidents.length,...specimens.filter(specimen=>specimen.crawl).map(specimen=>specimen.slug))
     roots.splice(0,roots.length,...specimens.map(specimen=>specimen.slug))
     selector.replaceChildren(...specimens.map(({id,info})=>new Option(id+'　'+info.name,id)))
     const crawlers=specimens.flatMap(({crawl})=>crawl ? [crawl] : []).sort((a,b)=>a.progress-b.progress)
@@ -460,6 +490,62 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
     if (!renderer.getContext().isContextLost()) renderView(performance.now())
   }
   select(specimens[0])
+  function placeSponge(points:T.Vector3[]) {
+    if (sponge && !sponge.meal.waiting) return
+    const eaters=specimens.filter(specimen=>specimen.kind==='blue')
+    sponge?.meal.dispose()
+    sponge=undefined
+    for (const point of points) {
+      const distance=(s:Specimen)=>Math.hypot(s.slug.position.x-point.x,s.slug.position.z-point.z)
+      for (const eater of eaters.sort((a,b)=>distance(a)-distance(b))) {
+        const meal=createSpongeMeal(eater.slug,point,heightAt,groundResidents)
+        if (!sponge || !meal.waiting) {
+          sponge?.meal.dispose()
+          sponge={eater,meal}
+          if (!meal.waiting) break
+        } else meal.dispose()
+      }
+      if (sponge && !sponge.meal.waiting) break
+    }
+    if (!sponge) return
+    const {eater,meal}=sponge
+    tank.add(meal.food)
+    feedMenu.open=false
+    refreshFood()
+    select(eater)
+    spongeStatus.textContent=eater.id+(meal.waiting ? ' はカイメンへの通り道が空くのを待っています。' : ' アオウミウシがカイメンに向かっています。')
+  }
+  for (const button of rockButtons) {
+    const rock=aquarium[button.dataset.rock as 'leftRock'|'centerRock'|'rightRock']
+    button.onclick=()=>{
+      // The button selects a whole rock. A tap on the tank always selects the exact point.
+      const spots=[rock.position]
+      const probe=new T.Raycaster(undefined,new T.Vector3(0,-1,0))
+      for (let i=0;i<8;i++) {
+        const a=i*Math.PI/4
+        const point=rock.localToWorld(new T.Vector3(.55*Math.cos(a),0,.55*Math.sin(a)))
+        probe.ray.origin.set(point.x,4,point.z)
+        const hit=probe.intersectObjects(aquarium.surfaces)[0]
+        if (hit?.object===rock) spots.push(hit.point)
+      }
+      placeSponge(spots)
+    }
+  }
+  floatPrey.onclick=()=>{
+    const eater=surfaceSwimmer()
+    if (!eater?.drift || jelly) return
+    const meal=createSurfaceMeal(eater.slug,eater.drift.progress,surfaceSwimmers)
+    if (!meal) {
+      preyStatus.textContent='水面が混み合っています。少し待ってから餌を浮かべてください。'
+      return
+    }
+    jelly={eater,meal}
+    tank.add(meal.food)
+    feedMenu.open=false
+    refreshFood()
+    select(eater)
+    preyStatus.textContent=eater.id+' アオミノウミウシの先にクラゲを浮かべました。'
+  }
   selector.onchange=()=>select(specimens[selector.selectedIndex])
   setupPopulationEditor(specimens,()=>selected?.number,saved=>{
     if (saved.length===specimens.length && saved.every(({kind,number},i)=>
@@ -488,11 +574,14 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
       if (tracked) movement.copy(tracked.slug.position)
       const anchor=selected?.crawl && ground.includes(selected.crawl) ? selected.crawl : addedCrawler ?? ground[0]
       spaceCrawlers(ground,anchor)
+      sponge?.meal.resetPatrol()
       for (const specimen of specimens) {
         if (!specimen.crawl) continue
         specimen.slug.scale.setScalar(groundScale)
-        updatePose(specimen,0)
+        specimen.crawl.advance(0)
       }
+      for (const specimen of specimens) if (specimen.crawl) updatePose(specimen,0)
+      refreshFood()
       if (tracked) {
         movement.subVectors(tracked.slug.position,movement)
         camera.position.add(movement)
@@ -552,6 +641,11 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
     const rect=canvas.getBoundingClientRect()
     picker.setFromCamera(new T.Vector2((x-rect.left)/rect.width*2-1,1-(y-rect.top)/rect.height*2),camera)
     const hit=picker.intersectObjects([...roots,...scenery],true)[0]
+    if (feedMenu.open && !rockButtons[0].disabled) {
+      if (hit && feedingRocks.some(rock=>rock===hit.object)) placeSponge([hit.point])
+      else spongeStatus.textContent='カイメンを置くには、水槽内の大きな岩か岩のボタンを選んでください。'
+      return
+    }
     if (lighting.value==='night') {
       const point=hit?.point ?? picker.ray.intersectBox(waterBounds,new T.Vector3())
       if (point) {
@@ -606,18 +700,61 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
     camera.position.copy(controls.target).addScaledVector(viewOffset,T.MathUtils.lerp(distance,specimenDistance(viewOffset),blend))
   }
   function updatePose(specimen:Specimen,seconds:number) {
-    let activity=0, swim=0, stroke=0
+    let activity=0, swim=0, stroke=0, grasp=0
+    const grazing=sponge?.eater===specimen ? sponge.meal : undefined
+    const priorGround=grazing?.stage
+    const wasWaiting=grazing?.waiting
     if(specimen.drift){
-      activity=specimen.drift.advance(seconds,reduced.matches)
+      const meal=jelly?.eater===specimen ? jelly.meal : undefined
+      const prior=meal?.stage
+      activity=specimen.drift.advance(seconds,reduced.matches,!!meal,prior==='approaching' ? meal?.food.position : undefined)
+      if (meal) {
+        grasp=meal.advance(seconds,specimen.drift.progress,reduced.matches)
+        if (prior!==meal.stage && meal.stage==='eating') preyStatus.textContent=specimen.id+' が突起でクラゲを抱えて食べています。'
+        if (meal.stage==='finished') {
+          meal.dispose()
+          jelly=undefined
+          refreshFood()
+          preyStatus.textContent=specimen.id+' がクラゲを食べ終えました。'
+        }
+      }
     }else if(specimen.crawl){
-      const leader=leaders.get(specimen.crawl)
-      activity=specimen.crawl.advance(seconds,leader?.progress,allowAutomaticStart,leaders.size)
-      swim=specimen.crawl.swim
-      stroke=specimen.crawl.stroke
+      if (grazing) {
+        specimen.crawl.advance(grazing.waiting ? seconds : 0,leaders.get(specimen.crawl)?.progress,allowAutomaticStart,leaders.size)
+        grazing.advance(seconds,specimen.slug.position,specimen.slug.rotation.y)
+        if (wasWaiting!==grazing.waiting) {
+          refreshFood()
+          spongeStatus.textContent=specimen.id+(grazing.waiting ? ' は通り道が空くのを待っています。' : ' がカイメンに向かっています。')
+        }
+        activity=grazing.stage==='eating' ? .08 : .8
+      } else {
+        const leader=leaders.get(specimen.crawl)
+        const meal=sponge?.meal
+        activity=specimen.crawl.advance(seconds,leader?.progress,allowAutomaticStart,leaders.size,
+          meal ? (from,to)=>meal.canPass(from,to,specimen.slug) : undefined)
+        swim=specimen.crawl.swim
+        stroke=specimen.crawl.stroke
+      }
     }
     if(!reduced.matches) specimen.phase=(specimen.phase+seconds*(.28+.52*activity+1.35*stroke))%(2*Math.PI)
-    specimen.poseBody(specimen.phase,reduced.matches ? .08 : .08+.92*Math.max(activity,stroke),specimen.drift?.crossflow)
+    specimen.poseBody(specimen.phase,reduced.matches ? .08 : .08+.92*Math.max(activity,stroke),specimen.drift?.crossflow,grasp)
     if(specimen.crawl) specimen.settleOnGround(heightAt,swim)
+    specimen.poseBite()
+    if (grazing) {
+      grazing.graze(seconds,specimen.mouthPosition,specimen.poseBite)
+      if (priorGround!==grazing.stage) {
+        if (grazing.stage==='eating') spongeStatus.textContent=specimen.id+' がカイメンを食べています。'
+        if (grazing.stage==='retrying') spongeStatus.textContent=specimen.id+' はいったん元の道に戻り、カイメンに近づける場所を探します。'
+        if (grazing.stage==='returning') spongeStatus.textContent=specimen.id+' が食べ終えて、元の道に戻っています。'
+        if (grazing.stage==='finished') {
+          grazing.dispose()
+          sponge=undefined
+          specimen.crawl?.wake()
+          refreshFood()
+          spongeStatus.textContent=specimen.id+' がいつもの道に戻りました。'
+        }
+      }
+    }
   }
   let previous=0
   function frame(time:number){

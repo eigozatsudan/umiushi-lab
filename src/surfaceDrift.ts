@@ -1,8 +1,12 @@
-import {EllipseCurve, Vector2, type Group} from 'three'
+import {EllipseCurve, Vector2, type Vector3, type Group} from 'three'
 
 // Twelve equal arc-length slots on this orbit leave clearance for the posed models at either end.
 const radiusX=3.7, radiusZ=1.99
 const orbit=new EllipseCurve(0,0,radiusX,radiusZ)
+
+export function surfacePoint(progress:number, point:Vector2) {
+  return orbit.getPointAt(progress%1,point)
+}
 
 export function freeSurfaceOffset(origin:number,occupied:number[],capacity:number) {
   let best=origin, clearance=-1
@@ -28,16 +32,17 @@ export function createSurfaceDrift(slug: Group, start = Math.random(), elapsed =
   }
   let heading: number | undefined
   let crossflow = 0
+  let progress=start, feedingLift=0
   slug.scale.setScalar(.45)
   slug.rotation.order = 'YXZ'
 
-  function advance(seconds: number, reducedMotion: boolean) {
+  function advance(seconds: number, reducedMotion: boolean, feeding=false, prey?:Vector3) {
     elapsed += seconds
     tapAge += seconds
     const current = .5 + .3*Math.sin(elapsed*.11 + seed) + .2*Math.sin(elapsed*.043 - seed)
     // All residents ride the same current, including those added after the scene started.
-    const progress=(start+.01*elapsed+.018*Math.sin(elapsed*.08))%1
-    const {x,y:z}=orbit.getPointAt(progress,point)
+    progress=(start+.01*elapsed+.018*Math.sin(elapsed*.08))%1
+    const {x,y:z}=surfacePoint(progress,point)
     const dx=-radiusX*z/radiusZ, dz=radiusZ*x/radiusX
     // A passing swell carries the floating animal down briefly, then releases it.
     // Keep the current depth when reduced motion is enabled mid-swell.
@@ -46,11 +51,13 @@ export function createSurfaceDrift(slug: Group, start = Math.random(), elapsed =
     const swellPhase = swellTime*.26 + .48*Math.sin(swellTime*.11+seed)
     const crest = Math.max(0, Math.sin(swellPhase))
     const depth = crest*crest*(.95+.20*Math.sin(swellTime*.073+seed))
-    slug.position.set(x, 3.28-depth + .036*waves, z)
+    feedingLift+=((feeding ? 1 : 0)-feedingLift)*-Math.expm1(-seconds*.9)
+    slug.position.set(x, 3.28-depth*(1-feedingLift) + .036*waves, z)
 
     // The water carries the body sideways while its heading gradually catches up.
     const tangent = Math.atan2(-dz,dx)
-    const target = tangent + .65*Math.sin(elapsed*.095+seed) + .26*Math.sin(elapsed*.16-seed)
+    const target = prey ? Math.atan2(z-prey.z,prey.x-x)
+      : tangent + .65*Math.sin(elapsed*.095+seed) + .26*Math.sin(elapsed*.16-seed)
     heading ??= target
     const error = Math.atan2(Math.sin(target-heading),Math.cos(target-heading))
     heading += error * -Math.expm1(-seconds*.43)
@@ -68,5 +75,5 @@ export function createSurfaceDrift(slug: Group, start = Math.random(), elapsed =
     tapAge=0
     return true
   }
-  return {advance,wake,offset:start,get crossflow(){ return crossflow }}
+  return {advance,wake,offset:start,get progress(){ return progress },get crossflow(){ return crossflow }}
 }

@@ -9,6 +9,8 @@ import type {Species} from './species.ts'
 export function createSeaSlug(variant = 0, species: Species = 'blue') {
   const dancer = species === 'dancer'
   const slug = new T.Group()
+  // Horizontal bounds include the moving mantle, rhinophores and oral tentacles.
+  slug.userData.crawlRadius=species==='exoptata' ? 1.85 : dancer || species==='leaf' ? 1.62 : 1.43
   const pos: number[] = [], uvs: number[] = [], indices: number[] = []
   const surface=species==='dragon'
   const cerata=surface || species==='exoptata'
@@ -180,7 +182,7 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
     }
   }
   const anchors = appendages.map(joint => joint.position.clone())
-  function poseBody(phase: number, strength = 1, crossflow = 0) {
+  function poseBody(phase: number, strength = 1, crossflow = 0, grasp = 0) {
     // Keep the planted foot still during rest. Gills can continue to breathe.
     const gait = surface ? strength : Math.max(0,(strength-.08)/.92)
     body.morphTargetInfluences![0] = gait*Math.cos(phase)
@@ -196,6 +198,10 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
         mesh.morphTargetInfluences![0] = .5 + Math.min(.5,strength)*Math.sin(wave)
         joint.rotation.y = .19*crossflow + side*strength*.52*Math.cos(wave)
         joint.rotation.x += side*strength*.22*Math.sin(wave)
+        if (anchor.x>0) {
+          joint.rotation.y+=side*grasp*1.12
+          joint.rotation.x-=side*grasp*.48
+        }
       }
     })
   }
@@ -329,6 +335,30 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
     if (resting) restingContact={heightAt,x,z,heading,scale,y:slug.position.y,jointHeights:appendages.map(joint=>joint.position.y)}
   }
   body.frustumCulled=false
+  const lips=species==='blue' ? new T.Mesh(new T.SphereGeometry(.13,14,8),
+    new T.MeshStandardMaterial({color:0xedbb70,roughness:.66})) : undefined
+  if (lips) {
+    lips.visible=false
+    slug.add(lips)
+  }
+  const biteDirection=new T.Vector3(), forward=new T.Vector3(1,0,0)
+  function mouthPosition(target:T.Vector3) {
+    return slug.localToWorld(body.getVertexPosition(rings*(slices+1),target))
+  }
+  function poseBite(target?:T.Vector3,amount=0) {
+    if (!lips) return false
+    lips.visible=false
+    if (!target) return false
+    body.getVertexPosition(rings*(slices+1),lips.position)
+    slug.worldToLocal(biteDirection.copy(target)).sub(lips.position)
+    const length=biteDirection.length()
+    if (length>.32) return false
+    lips.visible=true
+    lips.position.addScaledVector(biteDirection,.5)
+    if (length>.0001) lips.quaternion.setFromUnitVectors(forward,biteDirection.divideScalar(length))
+    lips.scale.set((length*.5+.012)/.13,.30+.13*amount,.55+.18*amount)
+    return true
+  }
   poseBody(0)
   // Keep a point on the outermost part of each horn, plume or fan for occlusion checks.
   const tips=appendages.map(joint=>{
@@ -390,5 +420,5 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
     for (const geometry of geometries) geometry.dispose()
     for (const material of materials) material.dispose()
   }
-  return {slug, poseBody, settleOnGround, viewSamples, viewBounds, dispose}
+  return {slug, poseBody, poseBite, mouthPosition, settleOnGround, viewSamples, viewBounds, dispose}
 }
