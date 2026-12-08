@@ -9,7 +9,7 @@ import type {CaptureObservation} from './observationJournal'
 import {createControls} from './controls'
 import {createAquarium} from './aquarium'
 import {createRoom} from './room'
-import {addMoonReflection, createWaterLight} from './waterLight'
+import {addSkinReflections, createBedCaustics, createWaterLight} from './waterLight'
 import {lightingForHour, lightingPresets} from './lighting'
 import {createSnail} from './snail'
 import {species, type Species} from './species'
@@ -66,6 +66,7 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
   const room = createRoom()
   const surfaceSwimmers:T.Group[]=[]
   const aquarium=createAquarium(surfaceSwimmers)
+  const bedCaustics=createBedCaustics(aquarium.surfaces,waterLight.map!)
   const roomBackground = new T.Color()
   const inspectionLight = new T.PointLight(0xffe6b8,0,2.2)
   const tapHint = document.getElementById('tap-hint')!
@@ -97,6 +98,8 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
     fog.density = preset.density
     room.setLighting(mode)
     aquarium.waterSurface.material.uniforms.tint.value.setHex(preset.water)
+    aquarium.waterSurface.material.uniforms.nightGlass.value=mode==='night' ? 1 : 0
+    bedCaustics.strength.value=preset.caustics
     roomBackground.setHex(preset.room)
     viewport.classList.toggle('night', mode==='night')
     tapHint.textContent = mode==='night' ? 'タップで照らす・起こす' : 'タップで起こす'
@@ -142,7 +145,7 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
     slug.traverse(part => {
       if (!(part instanceof T.Mesh)) return
       part.castShadow = part.receiveShadow = true
-      if (part.material instanceof T.MeshStandardMaterial) addMoonReflection(part.material,moonReflection)
+      if (part.material instanceof T.MeshStandardMaterial) addSkinReflections(part.material,moonReflection)
     })
     const drift=kind==='dragon' ? createSurfaceDrift(slug,position,surfaceTime) : undefined
     const crawl=drift ? undefined : createCrawl(slug,aquarium,position,rest,info.swims,groundScale)
@@ -635,6 +638,7 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
     if (!reduced.matches) {
       snail.advance(seconds)
       aquarium.seaweed.advance(seconds)
+      bedCaustics.advance(seconds)
       aquarium.waterSurface.material.uniforms.phase.value+=seconds*.54
       particles.position.y=.065*Math.sin(time*.0005)
     }

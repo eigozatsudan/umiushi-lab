@@ -6,13 +6,15 @@ import {populationLimit} from './species.ts'
 // Both the glass outline and the water's meniscus contribute a bright line at the far rim.
 const rimShader = `
   uniform float waterlineView;
+  uniform float nightGlass;
   float rimVisibility(vec2 positionXZ) {
     float towardCamera = dot(positionXZ, vec2(viewMatrix[0].z,viewMatrix[2].z));
-    return 1.0 - .92*waterlineView*(1.0-smoothstep(-.8,.8,towardCamera));
+    float farSide = 1.0-smoothstep(-.8,.8,towardCamera);
+    return (1.0-.20*nightGlass)*(1.0-max(.92*waterlineView,.75*nightGlass)*farSide);
   }
 `
 
-function createWaterSurface(waterlineView:T.Uniform<number>, swimmers:T.Group[]) {
+function createWaterSurface(waterlineView:T.Uniform<number>, nightGlass:T.Uniform<number>, swimmers:T.Group[]) {
   const positions = Array.from({length:populationLimit},()=>new T.Vector3())
   const headings = Array.from({length:populationLimit},()=>new T.Vector2())
   const frameSize = new T.Vector2()
@@ -22,7 +24,7 @@ function createWaterSurface(waterlineView:T.Uniform<number>, swimmers:T.Group[])
     defines:{MAX_SWIMMERS:populationLimit},
     uniforms:{
       phase:{value:0}, tint:{value:new T.Color()}, swimmerCount:{value:0},
-      positions:{value:positions}, headings:{value:headings}, waterlineView,
+      positions:{value:positions}, headings:{value:headings}, waterlineView, nightGlass,
       background:{value:null as T.FramebufferTexture|null}, frameSize:{value:frameSize}, refractStrength:{value:0},
     },
     vertexShader:`
@@ -125,9 +127,11 @@ export function createAquarium(swimmers:T.Group[] = []) {
   const glass=new T.Mesh(box,new T.MeshBasicMaterial({color:0x70ced5,transparent:true,opacity:.088,depthWrite:false,side:T.DoubleSide}))
   glass.position.y=glassHeight/2;tank.add(glass)
   const waterlineView=new T.Uniform(0)
+  const nightGlass=new T.Uniform(0)
   const edgeMaterial=new T.LineBasicMaterial({color:0xa8eaeb,transparent:true,opacity:.77})
   edgeMaterial.onBeforeCompile=shader=>{
     shader.uniforms.waterlineView=waterlineView
+    shader.uniforms.nightGlass=nightGlass
     shader.vertexShader='varying vec2 rimXZ;\n'+shader.vertexShader.replace('#include <begin_vertex>',
       '#include <begin_vertex>\n rimXZ = (modelMatrix * vec4(position,1.0)).xz;')
     shader.fragmentShader='varying vec2 rimXZ;\n'+rimShader+shader.fragmentShader.replace('#include <color_fragment>',
@@ -135,7 +139,7 @@ export function createAquarium(swimmers:T.Group[] = []) {
   }
   const edges=new T.LineSegments(new T.EdgesGeometry(box),edgeMaterial)
   edges.position.copy(glass.position);tank.add(edges)
-  const waterSurface=createWaterSurface(waterlineView,swimmers)
+  const waterSurface=createWaterSurface(waterlineView,nightGlass,swimmers)
   function setWaterlineView(active:boolean) {
     waterlineView.value=active ? 1 : 0
   }

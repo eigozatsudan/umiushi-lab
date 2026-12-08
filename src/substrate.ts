@@ -183,6 +183,18 @@ export function createSubstrate(random: () => number) {
   const leftRock = rock(stoneShape(2,false),-2.5,-1,.22,1.3,.83,.97)
   const rightRock = rock(stoneShape(3,false),3,-1.2,.19,1,.64,.86)
   const rocks = [centerRock,leftRock,rightRock]
+  // Sand collects in irregular patches on the lowest exposed stone.
+  const sediment=new T.Color(0xffe5b5), pigment=new T.Color()
+  for (const mesh of rocks) {
+    const pos=mesh.geometry.getAttribute('position'), colors=mesh.geometry.getAttribute('color')
+    for (let i=0;i<pos.count;i++) {
+      const x=pos.getX(i), z=pos.getZ(i), y=mesh.position.y+mesh.scale.y*pos.getY(i)
+      const pocket=mineralNoise(x,y,z,4)
+      const coating=(1-smooth(y,.045,.105+.15*pocket))*(.42+.48*pocket)
+      pigment.fromBufferAttribute(colors,i).lerp(sediment,coating)
+      colors.setXYZ(i,pigment.r,pigment.g,pigment.b)
+    }
+  }
   const pebbles = [0,1,2,3].map(seed=>stoneShape(seed,true))
   for (let i=0; i<44; i++) {
     const r = .045+random()*.18
@@ -192,6 +204,13 @@ export function createSubstrate(random: () => number) {
     mesh.rotation.z=.32*(hash(i,31)-.5)
     rocks.push(mesh)
   }
+  // A partly buried cluster on the front-right shoulder of the central rock.
+  const cluster=[[1.23,1.81,.15],[1.34,1.97,.10],[1.13,2.12,.08],[1.45,1.86,.055],[1.28,2.19,.065]]
+  cluster.forEach(([x,z,r],i)=>{
+    const pebble=rocks[rocks.length-cluster.length+i]
+    pebble.position.set(x,.049,z)
+    pebble.scale.set(r*1.35,r*.57,r)
+  })
   const floor = sandBed(rocks)
   return {surfaces:[floor,...rocks],centerRock,leftRock,rightRock}
 }

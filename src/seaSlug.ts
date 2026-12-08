@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {appendLeafVertex, createLeafRhinophore} from './leafSlug.ts'
-import {skinGrain} from './mantleSkin.ts'
+import {mantleRoughness, skinGrain} from './mantleSkin.ts'
 import {createMantleTexture, createRhinophore, createTentacle, createGillPlume, createCerataFan} from './slugDetails.ts'
 
 import type {Species} from './species.ts'
@@ -101,7 +101,7 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
   }
   const body = new T.Mesh(geometry, new T.MeshStandardMaterial({
     map:createMantleTexture(variant,species), bumpMap:skinGrain, bumpScale:.0045,
-    roughness:.39, side:T.DoubleSide,
+    roughnessMap:mantleRoughness, side:T.DoubleSide,
   }))
   slug.add(body)
   const appendages: T.Group[] = []

@@ -45,6 +45,23 @@ function filtered(texture: T.DataTexture) {
 
 export const skinGrain = grainTexture()
 
+// One strip wraps around each cross-section: satin on the back, glossy at
+// both thin lips and matte underneath. All residents share this linear map.
+function roughnessStrip() {
+  const rows=128
+  const pixels=new Uint8Array(rows*4)
+  for (let y=0;y<rows;y++) {
+    const angle=(y+.5)*2*Math.PI/rows
+    const lip=Math.abs(Math.sin(angle))**10
+    const underside=smooth(-Math.cos(angle),.15,.85)
+    const roughness=.42-.24*lip+.15*underside
+    pixels.fill(Math.round(255*roughness),y*4,y*4+4)
+  }
+  return filtered(new T.DataTexture(pixels,1,rows))
+}
+
+export const mantleRoughness=roughnessStrip()
+
 // Ground, light pigment, dark marking, accent and underside for each species.
 const palettes = {
   blue: [0x1257a2,0x488cd5,0x0d2445,0xffdf66,0x387db1],
