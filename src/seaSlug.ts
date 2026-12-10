@@ -80,12 +80,20 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
     const wave = phase + 2.7*x
     return result.set(.045*Math.sin(wave), .016*Math.cos(wave), .13*Math.sin(phase + 1.8*x))
   }
-  for (const phase of [0, Math.PI/2]) {
+  function headBend(x:number) {
+    return -.22*T.MathUtils.smoothstep(x,-.25,1.3)
+  }
+  const poses=species==='blue' ? [0, Math.PI/2, null] : [0, Math.PI/2]
+  for (const phase of poses) {
     const pose = position.clone()
     for (let i = 0; i < pose.count; i++) {
       const x = position.getX(i)
       const side = Math.sin(2*Math.PI*(i % (slices+1))/slices)
       const width = Math.sin(Math.PI*Math.floor(i/(slices+1))/rings)
+      if (phase===null) {
+        pose.setZ(i,position.getZ(i)+headBend(x))
+        continue
+      }
       bodyOffset(x, phase, offset)
       const flutter = (dancer ? .38 : .08)*width*side**4*Math.sin(phase + 4*x + side)
       pose.setXYZ(i, x + offset.x, position.getY(i) + offset.y + flutter, position.getZ(i) + offset.z)
@@ -182,14 +190,16 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
     }
   }
   const anchors = appendages.map(joint => joint.position.clone())
-  function poseBody(phase: number, strength = 1, crossflow = 0, grasp = 0) {
+  function poseBody(phase: number, strength = 1, crossflow = 0, grasp = 0, steering = 0) {
     // Keep the planted foot still during rest. Gills can continue to breathe.
     const gait = surface ? strength : Math.max(0,(strength-.08)/.92)
     body.morphTargetInfluences![0] = gait*Math.cos(phase)
     body.morphTargetInfluences![1] = gait*Math.sin(phase)
+    if (species==='blue') body.morphTargetInfluences![2]=steering
     appendages.forEach((joint, i) => {
       const anchor = anchors[i]
       joint.position.copy(anchor).addScaledVector(bodyOffset(anchor.x, phase, offset), gait)
+      if (steering) joint.position.z+=steering*headBend(anchor.x)
       joint.rotation.x = (supports.has(joint) ? gait : strength)*.13*Math.sin(phase + 2*anchor.x + anchor.z)
       const fan = fans.get(joint)
       if (fan) {
@@ -208,12 +218,12 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
   // Fit a lateral slope to each section while preserving its vertical thickness.
   const rest = position.clone()
   // Enclose both signs of the two blended morphs, including poses between targets.
-  const [poseA,poseB] = geometry.morphAttributes.position!
+  const [poseA,poseB,turnPose] = geometry.morphAttributes.position!
   let poseRadius = 0
   for (let i=0; i<rest.count; i++) {
     const x=Math.abs(rest.getX(i))+Math.hypot(poseA.getX(i),poseB.getX(i))
     const y=Math.abs(rest.getY(i))+Math.hypot(poseA.getY(i),poseB.getY(i))
-    const z=Math.abs(rest.getZ(i))+Math.hypot(poseA.getZ(i),poseB.getZ(i))
+    const z=Math.abs(rest.getZ(i))+Math.hypot(poseA.getZ(i),poseB.getZ(i))+Math.abs(turnPose?.getZ(i) ?? 0)
     poseRadius=Math.max(poseRadius,Math.hypot(x,y,z))
   }
   geometry.boundingSphere = new T.Sphere(new T.Vector3(),poseRadius)
@@ -241,8 +251,8 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
   function settleOnGround(heightAt: (x:number,z:number)=>number, swim = 0, swimHeight?: number) {
     const scale = slug.scale.x
     const {x,z}=slug.position, heading=slug.rotation.y
-    const [weightA,weightB] = body.morphTargetInfluences!
-    const resting=swim===0 && weightA===0 && weightB===0
+    const [weightA,weightB,steering=0] = body.morphTargetInfluences!
+    const resting=swim===0 && weightA===0 && weightB===0 && steering===0
     if (resting && restingContact && restingContact.heightAt===heightAt && restingContact.x===x &&
         restingContact.z===z && restingContact.heading===heading && restingContact.scale===scale) {
       // Crawl and poseBody reset these heights each frame. Keep the new breathing rotations.
@@ -257,7 +267,7 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
     // pass also checks the mantle overhangs against the same tilted section.
     function groundAtVertex(i:number) {
       const x=rest.getX(i)+weightA*poseA.getX(i)+weightB*poseB.getX(i)
-      const z=rest.getZ(i)+weightA*poseA.getZ(i)+weightB*poseB.getZ(i)
+      const z=rest.getZ(i)+weightA*poseA.getZ(i)+weightB*poseB.getZ(i)+(steering ? steering*turnPose.getZ(i) : 0)
       return heightAt(slug.position.x+scale*(cos*x+sin*z),slug.position.z+scale*(cos*z-sin*x))/scale
     }
     for (let ring=0; ring<=rings; ring++) {
@@ -342,6 +352,11 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
     slug.add(lips)
   }
   const biteDirection=new T.Vector3(), forward=new T.Vector3(1,0,0)
+  const middleRing=rings/2*(slices+1)
+  const footRadius=Math.abs(rest.getZ(middleRing+3*slices/8)-rest.getZ(middleRing+5*slices/8))/2
+  function footPosition(target:T.Vector3) {
+    return slug.localToWorld(body.getVertexPosition(middleRing+slices/2,target))
+  }
   function mouthPosition(target:T.Vector3) {
     return slug.localToWorld(body.getVertexPosition(rings*(slices+1),target))
   }
@@ -420,5 +435,5 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
     for (const geometry of geometries) geometry.dispose()
     for (const material of materials) material.dispose()
   }
-  return {slug, poseBody, poseBite, mouthPosition, settleOnGround, viewSamples, viewBounds, dispose}
+  return {slug, poseBody, poseBite, mouthPosition, footPosition, footRadius, settleOnGround, viewSamples, viewBounds, dispose}
 }

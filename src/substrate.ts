@@ -212,5 +212,5 @@ export function createSubstrate(random: () => number) {
     pebble.scale.set(r*1.35,r*.57,r)
   })
   const floor = sandBed(rocks)
-  return {surfaces:[floor,...rocks],centerRock,leftRock,rightRock}
+  return {floor,surfaces:[floor,...rocks],centerRock,leftRock,rightRock}
 }

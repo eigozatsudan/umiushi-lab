@@ -65,6 +65,8 @@ export function createSpongeMeal(slug:T.Group, point:T.Vector3, heightAt:HeightA
   geometry.dispose()
 
   const location=slug.position.clone(), contact=new T.Vector3(), sample=new T.Vector3(), mouth=new T.Vector3()
+  const turningStep=new T.Vector3()
+  let steering=0
   const preferred=Math.atan2(-direction.z,direction.x)
   const seatCount=24
   let heading=slug.rotation.y, effort=0, stage:MealStage='approaching', index=0, biteTime=0
@@ -149,6 +151,7 @@ export function createSpongeMeal(slug:T.Group, point:T.Vector3, heightAt:HeightA
       plot(home,homeHeading)
       retryIn=route ? 0 : .5
     }
+    let desiredSteering=0
     if (route) {
       blockedTime=0
       onPatrol=false
@@ -158,12 +161,24 @@ export function createSpongeMeal(slug:T.Group, point:T.Vector3, heightAt:HeightA
       const shuffle=atSeat && distance<.18
       const yaw=shuffle ? route.seat.heading : Math.atan2(-dz,dx)
       const error=Math.atan2(Math.sin(yaw-heading),Math.cos(yaw-heading))
-      const turn=error*-Math.expm1(-seconds*.8)
-      heading+=T.MathUtils.clamp(turn,-seconds*.45,seconds*.45)
+      desiredSteering=T.MathUtils.clamp(error,-1,1)
+      // The head begins the turn before the rest of the foot follows.
+      const turnRate=.45*Math.min(1,Math.abs(steering)*3+Math.abs(effort))
+      const turn=T.MathUtils.clamp(error*-Math.expm1(-seconds*.8),-seconds*turnRate,seconds*turnRate)
+      heading+=turn
       const alignment=shuffle ? 1 : Math.max(0,Math.cos(error))
       const targetEffort=distance>.001 ? (.22+.78*T.MathUtils.smoothstep(distance,0,.24))*alignment : 0
-      effort+=(targetEffort-effort)*-Math.expm1(-seconds*.9)
+      const turnEffort=.48*Math.abs(desiredSteering)
+      effort+=(Math.max(turnEffort,targetEffort)-effort)*-Math.expm1(-seconds*.9)
       if (distance>.001) {
+        // Pivot around the rear foot in a small arc if the route has room.
+        const radius=shuffle ? 0 : .15*slug.scale.x*(1-alignment)
+        turningStep.copy(location)
+        turningStep.x+=radius*(Math.cos(heading)-Math.cos(heading-turn))
+        turningStep.z-=radius*(Math.sin(heading)-Math.sin(heading-turn))
+        const margin=1.7*slug.scale.x
+        if (radius && Math.abs(turningStep.x)<4.49-margin && Math.abs(turningStep.z)<2.74-margin &&
+            clear(location,turningStep) && clear(turningStep,next)) location.copy(turningStep)
         const travel=Math.min(distance,seconds*crawlSpeed*effort*alignment)
         location.x+=travel*dx/distance
         location.z+=travel*dz/distance
@@ -182,6 +197,7 @@ export function createSpongeMeal(slug:T.Group, point:T.Vector3, heightAt:HeightA
         retryIn=0
       }
     }
+    steering+=(desiredSteering-steering)*-Math.expm1(-seconds*2.4)
     slug.position.set(location.x,0,location.z)
     slug.rotation.y=heading
     return effort
@@ -242,7 +258,7 @@ export function createSpongeMeal(slug:T.Group, point:T.Vector3, heightAt:HeightA
     retryIn=0
   }
   return {food,advance,graze,canPass,canPlace,returnToPatrol,get onPatrol(){return onPatrol},
-    get waiting(){return onPatrol && !route},get stage(){return stage},dispose:()=>clearFood(food)}
+    get steering(){return steering},get waiting(){return onPatrol && !route},get stage(){return stage},dispose:()=>clearFood(food)}
 }
 
 export function createSurfaceMeal(slug:T.Group, progress:number, swimmers:T.Group[]) {
@@ -288,7 +304,9 @@ export function createSurfaceMeal(slug:T.Group, progress:number, swimmers:T.Grou
       slug.localToWorld(grasp)
       driftWithEater(progress)
       food.position.lerp(grasp,pull)
-      food.rotation.y=slug.rotation.y
+      const error=slug.rotation.y-food.rotation.y
+      const angle=Math.atan2(Math.sin(error),Math.cos(error))
+      food.rotation.y+=T.MathUtils.clamp(angle,-seconds*2.4*pull,seconds*2.4*pull)
       const eaten=T.MathUtils.smoothstep(mealTime,1.4,5)
       food.scale.setScalar(1-eaten)
       if (mealTime>=5) stage='finished'

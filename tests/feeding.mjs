@@ -132,7 +132,7 @@ function feedOnRock(start,point,occupied,{editRoster=false,growAtBend=false,crow
         'Feeder crossed an occupied patrol position')
     }
     phase+=.05*(.28+.52*effort)
-    model.poseBody(phase,.08+.92*effort)
+    model.poseBody(phase,.08+.92*effort,0,0,meal.steering)
     model.settleOnGround(ground)
     model.poseBite()
     const lobe=meal.food.children.find(l=>l.visible), size=lobe?.scale.x
@@ -230,6 +230,37 @@ feedOnRock(5/6,aquarium.centerRock.position,Array.from({length:7},(_,i)=>(5/6+(i
     }
     if (count===2) assert(eater.position.equals(feedingPosition))
   }
+}
+
+// A sponge behind the animal engages the head and moves the foot through a turn.
+{
+  const model=createSeaSlug(), slug=model.slug
+  const crawl=createCrawl(slug,aquarium,.55,60,false,.45)
+  crawl.advance(0)
+  const home=slug.position.clone(), yaw=slug.rotation.y
+  const meal=createSpongeMeal(slug,aquarium.rightRock.position,ground,[slug],aquarium.seaweed.canopies)
+  let walking=0
+  for (let i=0;i<100;i++) walking=meal.advance(1/30,home,yaw)
+  assert(Math.abs(meal.steering)>.4 && walking>.2)
+  assert(Math.hypot(home.x-slug.position.x,home.z-slug.position.z)>.02)
+  meal.dispose()
+}
+
+// Taking hold of the jelly must preserve its orientation on the first contact frame.
+{
+  const eater=new Group(), drift=createSurfaceDrift(eater,.14)
+  drift.advance(0,false)
+  const meal=createSurfaceMeal(eater,drift.progress,[])
+  let caught=false
+  for (let i=0;i<1200 && meal.stage!=='finished';i++) {
+    drift.advance(1/60,false,true,meal.stage==='approaching' ? meal.food.position : undefined)
+    const yaw=meal.food.rotation.y
+    meal.advance(1/60,drift.progress,false)
+    assert(Math.abs(meal.food.rotation.y-yaw)<=2.4/60+1e-9)
+    if (meal.stage==='eating') caught=true
+  }
+  assert(caught)
+  meal.dispose()
 }
 
 // Yielding stops travel immediately and eases the planted gait down and back up.

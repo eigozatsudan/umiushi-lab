@@ -145,7 +145,7 @@ export function createAquarium(swimmers:T.Group[] = []) {
   const tank=new T.Group()
   let seed=918
   const random=()=>((seed=(1664525*seed+1013904223)>>>0)/4294967296)
-  const {surfaces,centerRock,leftRock,rightRock} = createSubstrate(random)
+  const {floor,surfaces,centerRock,leftRock,rightRock} = createSubstrate(random)
   tank.add(...surfaces)
   const seaweed = createSeaweed(surfaces,random)
   tank.add(seaweed.group)
@@ -197,5 +197,5 @@ export function createAquarium(swimmers:T.Group[] = []) {
     `,
   }))
   tank.add(particles)
-  return {tank,particles,waterSurface,setWaterlineView,seaweed,surfaces,centerRock,leftRock,rightRock}
+  return {tank,particles,waterSurface,setWaterlineView,seaweed,floor,surfaces,centerRock,leftRock,rightRock}
 }

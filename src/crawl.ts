@@ -17,7 +17,7 @@ export function residentCrawlScale(count:number) {
 type Crawler=ReturnType<typeof createCrawl>
 type CrawlAction='crawl'|'pause'|'stretch'|'swim'
 
-export function spaceCrawlers(crawlers:Crawler[],anchor:Crawler,canPlace?:(point:T.Vector3,resident:T.Group)=>boolean) {
+export function planCrawlerSpacing(crawlers:Crawler[],anchor:Crawler,canPlace?:(point:T.Vector3,resident:T.Group)=>boolean) {
   const origin=anchor.progress
   const ahead=crawlers.filter(crawl=>crawl!==anchor)
     .map(crawl=>({crawl,offset:T.MathUtils.euclideanModulo(crawl.progress-origin,1)}))
@@ -40,12 +40,12 @@ export function spaceCrawlers(crawlers:Crawler[],anchor:Crawler,canPlace?:(point
     const steps=600, stride=Math.ceil(gap*steps-1e-9)
     const clear=order.map(crawl=>Array.from({length:steps},(_,i)=>
       canPlace(crawl.pointAt((origin+i/steps)%1,point),crawl.slug)))
-    if (!clear[0][0]) return false
+    if (!clear[0][0]) return
     const slots=[0]
     let end=steps-stride
     for (let i=order.length-1;i>0;i--) {
       while (end>=i*stride && !clear[i][end]) end--
-      if (end<i*stride) return false
+      if (end<i*stride) return
       slots[i]=end
       end-=stride
     }
@@ -56,7 +56,18 @@ export function spaceCrawlers(crawlers:Crawler[],anchor:Crawler,canPlace?:(point
     }
     positions=slots.map(slot=>(origin+slot/steps)%1)
   }
-  order.forEach((crawl,i)=>{if (Math.abs(positions[i]-crawl.progress)>1e-12) crawl.setProgress(positions[i])})
+  return order.map((crawl,i)=>{
+    const from=crawl.progress
+    const target=positions[i]
+    const delta=i===0 ? 0 : T.MathUtils.euclideanModulo(target-origin,1)-ahead[i-1].offset
+    return {crawl,from,target,delta}
+  })
+}
+
+export function spaceCrawlers(crawlers:Crawler[],anchor:Crawler,canPlace?:(point:T.Vector3,resident:T.Group)=>boolean) {
+  const plan=planCrawlerSpacing(crawlers,anchor,canPlace)
+  if (!plan) return false
+  for (const {crawl,target,delta} of plan) if (Math.abs(delta)>1e-12) crawl.setProgress(target)
   return true
 }
 
@@ -208,7 +219,7 @@ export function createCrawl(slug: T.Group, aquarium: ReturnType<typeof createAqu
     // A planted animal can flex its body even when the animal ahead is resting.
     return T.MathUtils.lerp(1,pace,strideAt(boutTime)) * activityAt(boutTime) * passageEffort()
   }
-  return {slug, advance, wake, pointAt:(progress:number,out:T.Vector3)=>path.getPointAt(progress,out),
+  return {slug, advance, wake, pathLength:length, pointAt:(progress:number,out:T.Vector3)=>path.getPointAt(progress,out),
     resumeCrawl(effort:number) { startBout('crawl',effort) },
     setProgress(progress:number) { distance=progress*length },
     get swim() { return swimAmount()*passageEffort() }, get stroke() { return strokeAmount()*passageEffort() }, get progress() { return distance / length }}

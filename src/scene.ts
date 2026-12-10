@@ -1,6 +1,7 @@
 import * as T from 'three'
+import {createSandTrails} from './sandTrails'
 import {createGroundHeight} from './ground'
-import {createCrawl, createRestSchedule, residentCrawlScale, spaceCrawlers} from './crawl'
+import {createCrawl, createRestSchedule, crawlSpeed, residentCrawlScale, planCrawlerSpacing} from './crawl'
 import {onTankTap} from './tankTap'
 import {createOverviewFraming, createViewZoom, keepCameraAboveGround, startObservationSearch, observationDistance} from './observationView'
 import {createSightLines, pickVisible} from './sightLines'
@@ -68,6 +69,8 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
   const surfaceSwimmers:T.Group[]=[]
   const aquarium=createAquarium(surfaceSwimmers)
   const bedCaustics=createBedCaustics(aquarium.surfaces,waterLight.map!)
+  const sandTrails=createSandTrails(aquarium.floor)
+  const foot=new T.Vector3()
   const roomBackground = new T.Color()
   const inspectionLight = new T.PointLight(0xffe6b8,0,2.2)
   const tapHint = document.getElementById('tap-hint')!
@@ -263,13 +266,24 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
   const sightLines=createSightLines([...aquarium.surfaces,...aquarium.seaweed.group.children,snail.group],roots)
   let search:ReturnType<typeof startObservationSearch>|undefined
   let turnTo:T.Vector3|undefined
-  let checkViewIn=0
+  let checkViewIn=0, previouslyObscured=false
   const viewZoom=createViewZoom()
   let specimenCorners:T.Vector3[]=[]
   const centerOffset=new T.Vector3()
   const targetCenter=new T.Vector3()
+  const foodBounds=new T.Box3(), combinedBounds=new T.Box3()
   function measureSpecimen(selected:Specimen) {
     const {center,corners}=selected.viewBounds()
+    if (jelly?.eater===selected) {
+      foodBounds.setFromObject(jelly.meal.food)
+      combinedBounds.setFromPoints(corners).translate(center).union(foodBounds)
+      for (const corner of corners) corner.add(center)
+      for (const x of [foodBounds.min.x,foodBounds.max.x]) for (const y of [foodBounds.min.y,foodBounds.max.y]) {
+        for (const z of [foodBounds.min.z,foodBounds.max.z]) corners.push(new T.Vector3(x,y,z))
+      }
+      combinedBounds.getCenter(center)
+      for (const corner of corners) corner.sub(center)
+    }
     specimenCorners=corners
     centerOffset.copy(center).sub(selected.slug.position)
   }
@@ -411,6 +425,7 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
     stopOrbit()
     setWaterline(false)
     following=true
+    previouslyObscured=false
     viewZoom.reset()
     controls.minDistance=1.1
     measureSpecimen(selected)
@@ -554,10 +569,27 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
   }
   selector.onchange=()=>select(specimens[selector.selectedIndex])
   let pendingRoster:Resident[]|undefined
+  let spacing:{saved:Resident[], added:Specimen[], advance:(seconds:number)=>boolean, finish:()=>void}|undefined
+  const sameRoster=(a:Resident[],b:Resident[])=>a.length===b.length && a.every(({number,kind},i)=>b[i].number===number && b[i].kind===kind)
+  function replaceRoster(next:Specimen[]) {
+    for (const specimen of specimens) if (!next.includes(specimen)) specimen.dispose()
+    specimens.splice(0,specimens.length,...next)
+    updateRoster()
+    search=undefined
+    turnTo=undefined
+    checkViewIn=0
+    if (selected && specimens.includes(selected)) selector.value=selected.id
+    else select(specimens[0])
+  }
   function reconcile(saved:Resident[],returningCrawler?:Crawl) {
     pendingRoster=undefined
-    if (saved.length===specimens.length && saved.every(({kind,number},i)=>
-      specimens[i].kind===kind && specimens[i].number===number)) return
+    if (spacing && sameRoster(saved,spacing.saved)) return
+    const interrupted=!!spacing
+    if (spacing) {
+      for (const specimen of spacing.added) specimen.dispose()
+      spacing=undefined
+    }
+    if (!interrupted && sameRoster(saved,specimens)) return
     const nextScale=residentCrawlScale(saved.filter(resident=>resident.kind!=='dragon').length)
     const next=specimens.filter(specimen=>saved.some(({number,kind})=>number===specimen.number && kind===specimen.kind))
     const added:Specimen[]=[]
@@ -573,51 +605,55 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
     const ground=next.flatMap(({crawl})=>crawl ? [crawl] : [])
     const addedCrawler=added.find(specimen=>specimen.crawl)?.crawl
     const reflow=ground.length>0 && (!!addedCrawler || nextScale!==groundScale)
-    const tracked=following && selected?.crawl && ground.includes(selected.crawl) ? selected : undefined
-    if (reflow) {
-      if (tracked) movement.copy(tracked.slug.position)
-      const feeding=sponge && next.includes(sponge.eater) ? sponge : undefined
-      const anchor=feeding?.eater.crawl ?? returningCrawler ??
-        (selected?.crawl && ground.includes(selected.crawl) ? selected.crawl : addedCrawler ?? ground[0])
+    const finish=()=>{
+      groundScale=nextScale
       for (const crawl of ground) crawl.slug.scale.setScalar(nextScale)
-      if (!spaceCrawlers(ground,anchor,feeding?.meal.canPlace) && feeding) {
-        if (!feeding.meal.onPatrol) {
-          // The old layout still has a clear return lane. Keep it until the feeder is home.
-          for (const crawl of ground) crawl.slug.scale.setScalar(groundScale)
-          for (const specimen of added) specimen.dispose()
-          pendingRoster=saved
-          feeding.meal.returnToPatrol()
-          spongeStatus.textContent=feeding.eater.id+' が巡回路に戻ってから、新しい構成を水槽に反映します。'
-          return
-        }
-        feeding.meal.dispose()
-        sponge=undefined
-        spongeStatus.textContent='カイメンの周りに個体を配置する場所がないため、給餌を終了しました。'
-        spaceCrawlers(ground,anchor)
-      }
+      for (const specimen of added) scene.add(specimen.slug)
+      replaceRoster(next)
     }
-    groundScale=nextScale
-    for (const specimen of specimens) if (!next.includes(specimen)) specimen.dispose()
-    for (const specimen of added) scene.add(specimen.slug)
-    specimens.splice(0,specimens.length,...next)
-    updateRoster()
-    if (reflow) {
-      for (const crawl of ground) crawl.advance(0)
-      for (const specimen of specimens) if (specimen.crawl) updatePose(specimen,0)
-      refreshFood()
-      if (tracked) {
-        movement.subVectors(tracked.slug.position,movement)
-        camera.position.add(movement)
-        controls.target.add(movement)
-      }
+    if ((!reflow && !interrupted) || !ground.length) { finish(); return }
+    const feeding=sponge && next.includes(sponge.eater) ? sponge : undefined
+    const anchor=feeding?.eater.crawl ?? returningCrawler ??
+      (selected?.crawl && ground.includes(selected.crawl) ? selected.crawl : addedCrawler ?? ground[0])
+    const initialScales=new Map(ground.map(crawl=>[crawl,crawl.slug.scale.x]))
+    for (const crawl of ground) crawl.slug.scale.setScalar(nextScale)
+    let plan=planCrawlerSpacing(ground,anchor,feeding?.meal.canPlace)
+    const isNew=new Set(added.map(specimen=>specimen.crawl))
+    const needsSpace=plan?.some(({crawl,delta})=>!isNew.has(crawl) && Math.abs(delta)>1e-9)
+    if (feeding && !feeding.meal.onPatrol && (!plan || needsSpace)) {
+      for (const [crawl,scale] of initialScales) crawl.slug.scale.setScalar(scale)
+      for (const specimen of added) specimen.dispose()
+      pendingRoster=saved
+      if (!plan) feeding.meal.returnToPatrol()
+      spongeStatus.textContent=feeding.eater.id+' が巡回路に戻ってから、新しい構成を水槽に反映します。'
+      return
     }
-    search=undefined
-    turnTo=undefined
-    checkViewIn=0
-    if (selected && specimens.includes(selected)) selector.value=selected.id
-    else select(specimens[0])
+    if (!plan) {
+      feeding?.meal.dispose()
+      sponge=undefined
+      spongeStatus.textContent='カイメンの周りに個体を配置する場所がないため、給餌を終了しました。'
+      plan=planCrawlerSpacing(ground,anchor)!
+    }
+    for (const {crawl,target} of plan) if (isNew.has(crawl)) crawl.setProgress(target)
+    for (const specimen of added) if (specimen.crawl) updatePose(specimen,0)
+    const retained=plan.filter(({crawl})=>!isNew.has(crawl))
+    const duration=Math.max(0,...retained.map(({crawl,delta})=>1.5*Math.abs(delta)*crawl.pathLength/crawlSpeed))
+    if (duration<.001) { finish(); return }
+    for (const [crawl,scale] of initialScales) crawl.slug.scale.setScalar(scale)
+    replaceRoster(next.filter(specimen=>!added.includes(specimen)))
+    let elapsed=0
+    spacing={saved,added,finish,advance(seconds) {
+      elapsed=Math.min(duration,elapsed+seconds)
+      for (const specimen of added) if (specimen.drift) updatePose(specimen,seconds)
+      const fraction=T.MathUtils.smoothstep(elapsed,0,duration)
+      for (const {crawl,from,delta} of retained) {
+        crawl.setProgress(T.MathUtils.euclideanModulo(from+delta*fraction,1))
+        crawl.slug.scale.setScalar(T.MathUtils.lerp(initialScales.get(crawl)!,nextScale,fraction))
+      }
+      return elapsed===duration
+    }}
   }
-  const refreshPopulation=setupPopulationEditor(specimens,()=>selected?.number,reconcile)
+  const refreshPopulation=setupPopulationEditor(specimens,()=>selected?.number,reconcile,()=>!!spacing)
   function zoom(factor:number){
     const offset=camera.position.clone().sub(controls.target)
     offset.setLength(T.MathUtils.clamp(offset.length()*factor,controls.minDistance,controls.maxDistance))
@@ -713,17 +749,21 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
     }
     if (search && search.advance()) {
       const clear=search.direction
-      if (clear.dot(viewOffset)<.999) turnTo=clear
+      const obscured=clear.dot(viewOffset)<.999
+      if (obscured && (!reduced.matches || previouslyObscured)) turnTo=clear
+      previouslyObscured=obscured
       search=undefined
       checkViewIn=.8
     }
-    const blend=reduced.matches ? 1 : -Math.expm1(-5*seconds)
+    const blend=-Math.expm1(-(reduced.matches ? 2 : 5)*seconds)
     if (turnTo) {
       orbit.setFromVector3(viewOffset)
       goalOrbit.setFromVector3(turnTo)
       const angle=goalOrbit.theta-orbit.theta
-      orbit.theta+=Math.atan2(Math.sin(angle),Math.cos(angle))*blend
-      orbit.phi=T.MathUtils.lerp(orbit.phi,goalOrbit.phi,blend)
+      const yaw=Math.atan2(Math.sin(angle),Math.cos(angle)), pitch=goalOrbit.phi-orbit.phi
+      const step=reduced.matches ? Math.min(blend,.28*seconds/Math.max(.001,Math.hypot(yaw,pitch))) : blend
+      orbit.theta+=yaw*step
+      orbit.phi+=pitch*step
       viewOffset.setFromSpherical(orbit)
       if (viewOffset.dot(turnTo)>.9999) turnTo=undefined
     }
@@ -731,6 +771,7 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
     camera.position.copy(controls.target).addScaledVector(viewOffset,T.MathUtils.lerp(distance,specimenDistance(viewOffset),blend))
   }
   function updatePose(specimen:Specimen,seconds:number) {
+    const {x:previousX,z:previousZ}=specimen.slug.position
     let activity=0, swim=0, stroke=0, grasp=0
     const grazing=sponge?.eater===specimen ? sponge.meal : undefined
     const priorGround=grazing?.stage
@@ -750,7 +791,14 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
         }
       }
     }else if(specimen.crawl){
-      if (grazing) {
+      if (spacing) {
+        // The layout sets patrol progress. Let an existing swim or stretch wind down.
+        const effort=specimen.crawl.advance(seconds,specimen.crawl.progress,()=>false,leaders.size)
+        const distance=Math.hypot(specimen.slug.position.x-previousX,specimen.slug.position.z-previousZ)
+        activity=Math.max(effort,seconds>0 ? Math.min(1,distance/(seconds*crawlSpeed)) : 0)
+        swim=specimen.crawl.swim
+        stroke=specimen.crawl.stroke
+      } else if (grazing) {
         const patrolEffort=specimen.crawl.advance(grazing.waiting ? seconds : 0,leaders.get(specimen.crawl)?.progress,allowAutomaticStart,leaders.size)
         activity=grazing.advance(seconds,specimen.slug.position,specimen.slug.rotation.y,patrolEffort)
         if (grazing.stage==='finished' || (grazing.waiting && !wasWaiting)) specimen.crawl.resumeCrawl(activity)
@@ -768,10 +816,21 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
       }
     }
     if(!reduced.matches) specimen.phase=(specimen.phase+seconds*(.28+.52*activity+1.35*stroke))%(2*Math.PI)
-    specimen.poseBody(specimen.phase,reduced.matches ? .08 : .08+.92*Math.max(activity,stroke),specimen.drift?.crossflow,grasp)
-    if(specimen.crawl) specimen.settleOnGround(heightAt,swim)
+    specimen.poseBody(specimen.phase,reduced.matches ? .08 : .08+.92*Math.max(activity,stroke),specimen.drift?.crossflow,grasp,reduced.matches ? 0 : grazing?.steering)
+    if (specimen.crawl) {
+      specimen.settleOnGround(heightAt,swim)
+      const {x,z}=specimen.slug.position
+      if (seconds>0 && swim===0 && (x!==previousX || z!==previousZ)) {
+        specimen.footPosition(foot)
+        const contact=heightAt.contactAt(foot.x,foot.z)
+        // The foot can bridge exposed sand while the mantle is clearing a ledge.
+        if (contact.mesh===aquarium.floor && foot.y-contact.height<.025) {
+          sandTrails.press(foot.x,foot.z,specimen.footRadius*specimen.slug.scale.x)
+        }
+      }
+    }
     specimen.poseBite()
-    if (grazing) {
+    if (grazing && !spacing) {
       grazing.graze(seconds,specimen.mouthPosition,specimen.poseBite)
       if (priorGround!==grazing.stage) {
         if (grazing.stage==='eating') spongeStatus.textContent=specimen.id+' がカイメンを食べています。'
@@ -796,7 +855,15 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
     surfaceTime+=seconds
     if (following && selected) movement.copy(selected.slug.position)
     const returningCrawler=pendingRoster ? sponge?.eater.crawl : undefined
+    const admitted=spacing?.advance(seconds)
     for(const specimen of specimens) updatePose(specimen,seconds)
+    if (spacing && admitted) {
+      const {finish}=spacing
+      spacing=undefined
+      finish()
+      refreshPopulation()
+    }
+    sandTrails.advance(seconds)
     if(following && selected){
       movement.subVectors(selected.slug.position,movement)
       camera.position.add(movement)

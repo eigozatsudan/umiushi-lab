@@ -2,7 +2,7 @@ import {species, type Species} from './species'
 import {populationLimit, readPopulation, type Resident, type PopulationEdit} from './populationStore'
 
 export function setupPopulationEditor(residents:Resident[],selectedNumber:()=>number|undefined,
-  reconcile:(saved:Resident[])=>void) {
+  reconcile:(saved:Resident[])=>void, spacing=()=>false) {
   const notice=document.getElementById('population-notice')!
   const channel=typeof BroadcastChannel==='function' ? new BroadcastChannel('umiushi-population') : undefined
   const list=document.getElementById('population-editor')!
@@ -41,7 +41,9 @@ export function setupPopulationEditor(residents:Resident[],selectedNumber:()=>nu
     count.textContent=String(residents.length)
     const placed=committed.length===residents.length && committed.every(({number,kind},i)=>
       residents[i].number===number && residents[i].kind===kind)
-    notice.textContent=message || (placed ? '' : '構成を保存しました。給餌中の個体が巡回路に戻ると、水槽に反映されます。')
+    const pending=spacing() ? '構成を保存しました。個体がゆっくり間隔を空けています。'
+      : '構成を保存しました。給餌中の個体が巡回路に戻ると、水槽に反映されます。'
+    notice.textContent=message || (placed ? '' : pending)
   }
   // Read the committed state on every notification, even if messages arrive out of order.
   let queue=Promise.resolve()

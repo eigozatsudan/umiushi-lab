@@ -12,7 +12,7 @@ export function createGroundHeight(surfaces: T.Mesh[]) {
   // Food touches the rendered triangles directly. Index them in coarser buckets
   // alongside the conservative height field used by moving feet.
   const bucketSize=8, columns=Math.ceil(width/bucketSize)
-  const buckets:T.Triangle[][]=Array.from({length:columns*Math.ceil(depth/bucketSize)},()=>[])
+  const buckets:{triangle:T.Triangle,mesh:T.Mesh}[][]=Array.from({length:columns*Math.ceil(depth/bucketSize)},()=>[])
   const a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3()
   const normal = new T.Vector3(), edge = new T.Vector3()
   for (const mesh of surfaces) {
@@ -33,10 +33,10 @@ export function createGroundHeight(surfaces: T.Mesh[]) {
       const z0 = Math.floor((Math.min(a.z,b.z,c.z)-bounds.min.z)/cell)
       const x1 = Math.ceil((Math.max(a.x,b.x,c.x)-bounds.min.x)/cell)
       const z1 = Math.ceil((Math.max(a.z,b.z,c.z)-bounds.min.z)/cell)
-      const triangle=new T.Triangle(a.clone(),b.clone(),c.clone())
+      const face={triangle:new T.Triangle(a.clone(),b.clone(),c.clone()),mesh}
       for (let z=Math.floor(z0/bucketSize);z<=Math.floor(z1/bucketSize);z++) {
         for (let x=Math.floor(x0/bucketSize);x<=Math.floor(x1/bucketSize);x++) {
-          buckets[z*columns+x].push(triangle)
+          buckets[z*columns+x].push(face)
         }
       }
       for(let z=z0;z<=z1;z++) for(let x=x0;x<=x1;x++) {
@@ -65,14 +65,19 @@ export function createGroundHeight(surfaces: T.Mesh[]) {
       T.MathUtils.lerp(corners[k+width],corners[k+width+1],tx),tz)
   }
   const ray=new T.Ray(new T.Vector3(),new T.Vector3(0,-1,0)), hit=new T.Vector3()
-  function surfaceAt(x:number,z:number) {
+  const contact:{height:number,mesh?:T.Mesh}={height:0}
+  function contactAt(x:number,z:number) {
     const ix=Math.floor((x-bounds.min.x)/(cell*bucketSize)), iz=Math.floor((z-bounds.min.z)/(cell*bucketSize))
     ray.origin.set(x,bounds.max.y+1,z)
-    let top=bounds.min.y
-    for (const face of buckets[iz*columns+ix] ?? []) {
-      if (ray.intersectTriangle(face.a,face.b,face.c,true,hit)) top=Math.max(top,hit.y)
+    contact.height=bounds.min.y
+    contact.mesh=undefined
+    for (const {triangle,mesh} of buckets[iz*columns+ix] ?? []) {
+      if (ray.intersectTriangle(triangle.a,triangle.b,triangle.c,true,hit) && hit.y>=contact.height) {
+        contact.height=hit.y
+        contact.mesh=mesh
+      }
     }
-    return top
+    return contact
   }
-  return Object.assign(heightAt,{surfaceAt})
+  return Object.assign(heightAt,{contactAt,surfaceAt:(x:number,z:number)=>contactAt(x,z).height})
 }
