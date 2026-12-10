@@ -8,15 +8,32 @@ export function surfacePoint(progress:number, point:Vector2) {
   return orbit.getPointAt(progress%1,point)
 }
 
-export function freeSurfaceOffset(origin:number,occupied:number[],capacity:number) {
+function driftProgress(start:number,elapsed:number) {
+  return (start+.01*elapsed+.018*Math.sin(elapsed*.08))%1
+}
+
+export function clearsJelly(x:number,z:number,prey:Vector3,scale:number) {
+  return Math.hypot(x-prey.x,z-prey.z)>=1.56*scale+.20
+}
+
+export function freeSurfaceOffset(origin:number,occupied:number[],capacity:number,elapsed=0,prey?:Vector3) {
   let best=origin, clearance=-1
+  let bestClear=false
+  const point=new Vector2()
   for (let i=0;i<capacity;i++) {
     const candidate=(origin+i/capacity)%1
     const gap=Math.min(...occupied.map(offset=>{
       const distance=Math.abs(offset-candidate)
       return Math.min(distance,1-distance)
     }))
-    if (gap>clearance) { best=candidate; clearance=gap }
+    if (gap<1e-9) continue
+    surfacePoint(driftProgress(candidate,elapsed),point)
+    const clear=!prey || clearsJelly(point.x,point.y,prey,.45)
+    if ((clear && !bestClear) || (clear===bestClear && gap>clearance)) {
+      best=candidate
+      clearance=gap
+      bestClear=clear
+    }
   }
   return best
 }
@@ -41,7 +58,7 @@ export function createSurfaceDrift(slug: Group, start = Math.random(), elapsed =
     tapAge += seconds
     const current = .5 + .3*Math.sin(elapsed*.11 + seed) + .2*Math.sin(elapsed*.043 - seed)
     // All residents ride the same current, including those added after the scene started.
-    progress=(start+.01*elapsed+.018*Math.sin(elapsed*.08))%1
+    progress=driftProgress(start,elapsed)
     const {x,y:z}=surfacePoint(progress,point)
     const dx=-radiusX*z/radiusZ, dz=radiusZ*x/radiusX
     // A passing swell carries the floating animal down briefly, then releases it.
@@ -51,8 +68,9 @@ export function createSurfaceDrift(slug: Group, start = Math.random(), elapsed =
     const swellPhase = swellTime*.26 + .48*Math.sin(swellTime*.11+seed)
     const crest = Math.max(0, Math.sin(swellPhase))
     const depth = crest*crest*(.95+.20*Math.sin(swellTime*.073+seed))
-    feedingLift+=((feeding ? 1 : 0)-feedingLift)*-Math.expm1(-seconds*.9)
-    slug.position.set(x, 3.28-depth*(1-feedingLift) + .036*waves, z)
+    feedingLift=Math.max(0,Math.min(1,feedingLift+(feeding ? seconds : -seconds)/6))
+    const lift=feedingLift*feedingLift*(3-2*feedingLift)
+    slug.position.set(x, 3.28-depth*(1-lift) + .036*waves, z)
 
     // The water carries the body sideways while its heading gradually catches up.
     const tangent = Math.atan2(-dz,dx)

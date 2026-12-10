@@ -50,7 +50,7 @@ function transact(db:IDBDatabase,edit?:PopulationEdit,seed?:Population) {
   })
 }
 
-export async function readPopulation(edit?:PopulationEdit):Promise<Resident[]> {
+export async function readPopulation(edit?:PopulationEdit,onLegacyRead?:()=>void):Promise<Resident[]> {
   const db=await new Promise<IDBDatabase>((resolve,reject)=>{
     const open=indexedDB.open('umiushi-population',1)
     open.onupgradeneeded=()=>open.result.createObjectStore('population')
@@ -64,6 +64,7 @@ export async function readPopulation(edit?:PopulationEdit):Promise<Resident[]> {
       // Viewing a legacy tank doesn't allocate IDs or require reading its journal.
       if (!edit) return residents
       // Older rosters only kept living animals. Their journal may still identify removed ones.
+      onLegacyRead?.()
       const lastNumber=Math.max(initialKinds.length,await highestObservedNumber(),...residents.map(({number})=>number))
       state=await transact(db,edit,{residents,lastNumber})
     }

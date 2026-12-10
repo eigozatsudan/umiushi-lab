@@ -1,5 +1,17 @@
 import * as T from 'three'
 
+function isVisible(object:T.Object3D|null) {
+  while (object) {
+    if (!object.visible) return false
+    object=object.parent
+  }
+  return true
+}
+
+export function pickVisible(picker:T.Raycaster,objects:T.Object3D[]) {
+  return picker.intersectObjects(objects,true).find(hit=>isVisible(hit.object))
+}
+
 // The procedural meshes lay out adjacent triangles in strips (sand rows, mantle
 // rings and individual blades). Keep small runs together in a tree of bounds.
 function indexMesh(mesh:T.Mesh) {
@@ -65,7 +77,7 @@ export function createSightLines(scenery:T.Object3D[], residents:T.Group[]) {
   const residentEntries=new WeakMap<T.Group,ReturnType<typeof indexRoot>>()
   // Broad-phase bounds and transforms are shared by all rays in one search.
   return (selected?:T.Group)=>{
-    const blockers=sceneryEntries.slice()
+    const blockers=sceneryEntries.filter(({mesh})=>isVisible(mesh))
     for (const root of residents) {
       if (root===selected) continue
       let entries=residentEntries.get(root)
@@ -73,7 +85,7 @@ export function createSightLines(scenery:T.Object3D[], residents:T.Group[]) {
         entries=indexRoot(root)
         residentEntries.set(root,entries)
       }
-      blockers.push(...entries)
+      blockers.push(...entries.filter(({mesh})=>isVisible(mesh)))
     }
     for (const {mesh,sphere,inverse} of blockers) {
       mesh.updateWorldMatrix(true,false)

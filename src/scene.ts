@@ -3,7 +3,7 @@ import {createGroundHeight} from './ground'
 import {createCrawl, createRestSchedule, residentCrawlScale, spaceCrawlers} from './crawl'
 import {onTankTap} from './tankTap'
 import {createOverviewFraming, createViewZoom, keepCameraAboveGround, startObservationSearch, observationDistance} from './observationView'
-import {createSightLines} from './sightLines'
+import {createSightLines, pickVisible} from './sightLines'
 import {createPortraitRenderer} from './portrait'
 import type {CaptureObservation} from './observationJournal'
 import {createControls, waterlinePolarLimit} from './controls'
@@ -17,7 +17,7 @@ import {createSurfaceDrift, freeSurfaceOffset} from './surfaceDrift'
 import {createSpongeMeal, createSurfaceMeal} from './feeding'
 import {createSeaSlug} from './seaSlug'
 import {setupPopulationEditor} from './population'
-import {initialResidents, populationLimit, readPopulation} from './populationStore'
+import {initialResidents, populationLimit, readPopulation, type Resident} from './populationStore'
 
 // Place a new resident in the widest open stretch of its circular path.
 function openPosition(progress:number[]) {
@@ -553,38 +553,59 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
     preyStatus.textContent=eater.id+' アオミノウミウシの先にクラゲを浮かべました。'
   }
   selector.onchange=()=>select(specimens[selector.selectedIndex])
-  setupPopulationEditor(specimens,()=>selected?.number,saved=>{
+  let pendingRoster:Resident[]|undefined
+  function reconcile(saved:Resident[],returningCrawler?:Crawl) {
+    pendingRoster=undefined
     if (saved.length===specimens.length && saved.every(({kind,number},i)=>
       specimens[i].kind===kind && specimens[i].number===number)) return
-    const previousScale=groundScale
-    groundScale=residentCrawlScale(saved.filter(resident=>resident.kind!=='dragon').length)
-    let addedCrawler:Crawl|undefined
-    for (const specimen of specimens.slice()) {
-      if (saved.some(({number,kind})=>number===specimen.number && kind===specimen.kind)) continue
-      specimens.splice(specimens.indexOf(specimen),1)
-      specimen.dispose()
-    }
+    const nextScale=residentCrawlScale(saved.filter(resident=>resident.kind!=='dragon').length)
+    const next=specimens.filter(specimen=>saved.some(({number,kind})=>number===specimen.number && kind===specimen.kind))
+    const added:Specimen[]=[]
     for (const {kind,number} of saved) {
-      if (specimens.some(specimen=>specimen.number===number)) continue
+      if (next.some(specimen=>specimen.number===number)) continue
       const position=kind==='dragon'
-        ? freeSurfaceOffset(start,specimens.flatMap(({drift})=>drift ? [drift.offset] : []),populationLimit)
-        : openPosition(specimens.flatMap(({crawl})=>crawl ? [crawl.progress] : []))
-      const added=createSpecimen(kind,number,position)
-      if (added.crawl) addedCrawler=added.crawl
-      specimens.push(added)
-      scene.add(added.slug)
+        ? freeSurfaceOffset(start,next.flatMap(({drift})=>drift ? [drift.offset] : []),populationLimit,surfaceTime,jelly?.meal.food.position)
+        : openPosition(next.flatMap(({crawl})=>crawl ? [crawl.progress] : []))
+      const specimen=createSpecimen(kind,number,position)
+      added.push(specimen)
+      next.push(specimen)
     }
-    const ground=updateRoster()
-    if (ground.length && (addedCrawler || groundScale!==previousScale)) {
-      const tracked=following && selected?.crawl && ground.includes(selected.crawl) ? selected : undefined
+    const ground=next.flatMap(({crawl})=>crawl ? [crawl] : [])
+    const addedCrawler=added.find(specimen=>specimen.crawl)?.crawl
+    const reflow=ground.length>0 && (!!addedCrawler || nextScale!==groundScale)
+    const tracked=following && selected?.crawl && ground.includes(selected.crawl) ? selected : undefined
+    if (reflow) {
       if (tracked) movement.copy(tracked.slug.position)
-      const anchor=selected?.crawl && ground.includes(selected.crawl) ? selected.crawl : addedCrawler ?? ground[0]
-      spaceCrawlers(ground,anchor)
-      for (const specimen of specimens) {
-        if (!specimen.crawl) continue
-        specimen.slug.scale.setScalar(groundScale)
-        specimen.crawl.advance(0)
+      const feeding=sponge && next.includes(sponge.eater) ? sponge : undefined
+      const anchor=feeding?.eater.crawl ?? returningCrawler ??
+        (selected?.crawl && ground.includes(selected.crawl) ? selected.crawl : addedCrawler ?? ground[0])
+      for (const crawl of ground) crawl.slug.scale.setScalar(nextScale)
+      if (!spaceCrawlers(ground,anchor,feeding?.meal.canPlace) && feeding) {
+        if (!feeding.meal.onPatrol) {
+          // The old layout still has a clear return lane. Keep it until the feeder is home.
+          for (const crawl of ground) crawl.slug.scale.setScalar(groundScale)
+          for (const specimen of added) specimen.dispose()
+          pendingRoster=saved
+          feeding.meal.returnToPatrol()
+          spongeStatus.textContent=feeding.eater.id+' が巡回路に戻ってから、新しい構成を水槽に反映します。'
+          return
+        }
+        feeding.meal.dispose()
+        sponge=undefined
+        spongeStatus.textContent='カイメンの周りに個体を配置する場所がないため、給餌を終了しました。'
+        spaceCrawlers(ground,anchor)
       }
+    }
+    groundScale=nextScale
+    for (const specimen of specimens) if (!next.includes(specimen)) specimen.dispose()
+    for (const specimen of added) scene.add(specimen.slug)
+    specimens.splice(0,specimens.length,...next)
+    updateRoster()
+    if (jelly?.meal.stage==='approaching' && jelly.eater.drift) {
+      jelly.meal.advance(0,jelly.eater.drift.progress,reduced.matches)
+    }
+    if (reflow) {
+      for (const crawl of ground) crawl.advance(0)
       for (const specimen of specimens) if (specimen.crawl) updatePose(specimen,0)
       refreshFood()
       if (tracked) {
@@ -598,7 +619,8 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
     checkViewIn=0
     if (selected && specimens.includes(selected)) selector.value=selected.id
     else select(specimens[0])
-  })
+  }
+  const refreshPopulation=setupPopulationEditor(specimens,()=>selected?.number,reconcile)
   function zoom(factor:number){
     const offset=camera.position.clone().sub(controls.target)
     offset.setLength(T.MathUtils.clamp(offset.length()*factor,controls.minDistance,controls.maxDistance))
@@ -645,7 +667,7 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
   onTankTap(canvas,(x,y)=>{
     const rect=canvas.getBoundingClientRect()
     picker.setFromCamera(new T.Vector2((x-rect.left)/rect.width*2-1,1-(y-rect.top)/rect.height*2),camera)
-    const hit=picker.intersectObjects([...roots,...scenery],true)[0]
+    const hit=pickVisible(picker,[...roots,...scenery])
     if (feedMenu.open && !rockButtons[0].disabled) {
       if (hit && feedingRocks.some(rock=>rock===hit.object)) placeSponge([hit.point])
       else spongeStatus.textContent='カイメンを置くには、水槽内の大きな岩か岩のボタンを選んでください。'
@@ -725,13 +747,13 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
       }
     }else if(specimen.crawl){
       if (grazing) {
-        specimen.crawl.advance(grazing.waiting ? seconds : 0,leaders.get(specimen.crawl)?.progress,allowAutomaticStart,leaders.size)
-        grazing.advance(seconds,specimen.slug.position,specimen.slug.rotation.y)
+        const patrolEffort=specimen.crawl.advance(grazing.waiting ? seconds : 0,leaders.get(specimen.crawl)?.progress,allowAutomaticStart,leaders.size)
+        activity=grazing.advance(seconds,specimen.slug.position,specimen.slug.rotation.y,patrolEffort)
+        if (grazing.stage==='finished' || (grazing.waiting && !wasWaiting)) specimen.crawl.resumeCrawl(activity)
         if (wasWaiting!==grazing.waiting) {
           refreshFood()
           spongeStatus.textContent=specimen.id+(grazing.waiting ? ' は通り道が空くのを待っています。' : ' がカイメンに向かっています。')
         }
-        activity=grazing.stage==='eating' ? .08 : .8
       } else {
         const leader=leaders.get(specimen.crawl)
         const meal=sponge?.meal
@@ -754,7 +776,6 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
         if (grazing.stage==='finished') {
           grazing.dispose()
           sponge=undefined
-          specimen.crawl?.wake()
           refreshFood()
           spongeStatus.textContent=specimen.id+' がいつもの道に戻りました。'
         }
@@ -770,12 +791,17 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
     timeSinceStart+=seconds
     surfaceTime+=seconds
     if (following && selected) movement.copy(selected.slug.position)
+    const returningCrawler=pendingRoster ? sponge?.eater.crawl : undefined
     for(const specimen of specimens) updatePose(specimen,seconds)
     if(following && selected){
       movement.subVectors(selected.slug.position,movement)
       camera.position.add(movement)
       controls.target.add(movement)
       if (autoView && !interacting) followView(selected,seconds)
+    }
+    if (pendingRoster && (!sponge || sponge.meal.onPatrol)) {
+      reconcile(pendingRoster,returningCrawler)
+      refreshPopulation()
     }
     if (!reduced.matches) {
       snail.advance(seconds)

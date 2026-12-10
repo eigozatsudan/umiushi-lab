@@ -4,13 +4,13 @@ import {createSpongeMeal,createSurfaceMeal} from '../src/feeding.ts'
 import {createAquarium} from '../src/aquarium.ts'
 import {createSeaSlug} from '../src/seaSlug.ts'
 import {createGroundHeight} from '../src/ground.ts'
-import {createCrawl} from '../src/crawl.ts'
+import {createCrawl,spaceCrawlers,residentCrawlScale} from '../src/crawl.ts'
 import {canPassFeeder,findFeedingRoute,clearFeedingPath} from '../src/feedingRoute.ts'
-import {createSurfaceDrift} from '../src/surfaceDrift.ts'
+import {createSurfaceDrift,freeSurfaceOffset} from '../src/surfaceDrift.ts'
 
 const aquarium=createAquarium(), ground=createGroundHeight(aquarium.surfaces)
 const tank=new Group()
-function feedOnRock(start,point,occupied,{editRoster=false,growAtBend=false}={}) {
+function feedOnRock(start,point,occupied,{editRoster=false,growAtBend=false,crowdOnReturn=false}={}) {
   const model=createSeaSlug(), slug=model.slug
   const crawl=createCrawl(slug,aquarium,start,60,false,growAtBend ? .40 : .45)
   crawl.advance(0)
@@ -29,7 +29,9 @@ function feedOnRock(start,point,occupied,{editRoster=false,growAtBend=false}={})
   tank.add(meal.food)
   let bites=0, contacts=0
   let addedWhileEating=false, resizedOnReturn=false
-  for (let tick=0;tick<2400 && meal.stage!=='finished';tick++) {
+  let pendingLayout
+  let phase=0, previousEffort=0
+  for (let tick=0;tick<12000 && meal.stage!=='finished';tick++) {
     // The neighbour rests across the food before continuing along its own circuit.
     if (occupied.length && tick===200) {
       // Reopen the route on a roster change while keeping the resident nearest the food.
@@ -47,7 +49,28 @@ function feedOnRock(start,point,occupied,{editRoster=false,growAtBend=false}={})
         patrol.advance(0)
       }
     }
-    const before=slug.position.clone()
+    const before=slug.position.clone(), beforeHeading=slug.rotation.y
+    if (crowdOnReturn && !pendingLayout && meal.stage==='returning') {
+      const crawlers=[crawl]
+      for (let count=2;count<=9;count++) {
+        const slots=crawlers.map(c=>c.progress).sort((a,b)=>a-b)
+        const gaps=slots.map((slot,i)=>(slots[i+1] ?? slots[0]+1)-slot)
+        const widest=gaps.indexOf(Math.max(...gaps))
+        const other=new Group()
+        other.userData.crawlRadius=1.85
+        crawlers.push(createCrawl(other,aquarium,(slots[widest]+gaps[widest]/2)%1,60,false,.45))
+        if (!spaceCrawlers(crawlers,crawl,meal.canPlace)) {
+          pendingLayout=crawlers
+          meal.returnToPatrol()
+          break
+        }
+        residents.push(other)
+        for (const c of crawlers) c.advance(0)
+        meal.advance(0,slug.position,slug.rotation.y)
+        assert(Math.hypot(slug.position.x-before.x,slug.position.z-before.z)<1e-9)
+      }
+      assert.equal(pendingLayout?.length,9,'The ninth resident would block the return lane')
+    }
     if (growAtBend && tick===51) slug.scale.setScalar(.45)
     if (editRoster && !addedWhileEating && contacts===3) {
       const added=new Group()
@@ -71,8 +94,12 @@ function feedOnRock(start,point,occupied,{editRoster=false,growAtBend=false}={})
       assert.equal(meal.stage,'returning')
       resizedOnReturn=true
     }
-    meal.advance(.05,home,homeHeading)
-    assert(Math.hypot(slug.position.x-before.x,slug.position.z-before.z)<.035,'Ground feeder teleported')
+    const effort=meal.advance(.05,home,homeHeading)
+    const turn=slug.rotation.y-beforeHeading
+    assert(Math.hypot(slug.position.x-before.x,slug.position.z-before.z)<=.07*.05,'Feeder outran the normal crawl')
+    assert(Math.abs(Math.atan2(Math.sin(turn),Math.cos(turn)))<=.5*.05,'Feeder turned abruptly')
+    assert(Math.abs(effort-previousEffort)<=.05,'Feeding gait changed abruptly')
+    previousEffort=effort
     for (const canopy of aquarium.seaweed.canopies) {
       assert(canopy.some(plane=>plane.distanceToPoint(slug.position)>slug.userData.crawlRadius*slug.scale.x),
         'The feeder crossed a swaying canopy')
@@ -81,7 +108,8 @@ function feedOnRock(start,point,occupied,{editRoster=false,growAtBend=false}={})
       assert(Math.hypot(other.position.x-slug.position.x,other.position.z-slug.position.z)>1.30,
         'Feeder crossed an occupied patrol position')
     }
-    model.poseBody(tick*.035,.08)
+    phase+=.05*(.28+.52*effort)
+    model.poseBody(phase,.08+.92*effort)
     model.settleOnGround(ground)
     model.poseBite()
     const lobe=meal.food.children.find(l=>l.visible), size=lobe?.scale.x
@@ -110,12 +138,132 @@ function feedOnRock(start,point,occupied,{editRoster=false,growAtBend=false}={})
   assert(contacts>=95)
   if (editRoster) assert(addedWhileEating && resizedOnReturn)
   assert(Math.hypot(slug.position.x-home.x,slug.position.z-home.z)<.01)
+  if (crowdOnReturn) {
+    assert(spaceCrawlers(pendingLayout,crawl))
+    crawl.advance(0)
+    assert.equal(crawl.progress,start)
+  }
   meal.dispose()
   assert.equal(tank.children.length,0)
 }
 feedOnRock(.5,new Vector3(3.6,0,-1.2),[],{editRoster:true})
 feedOnRock(.36,aquarium.centerRock.position,[],{growAtBend:true})
+feedOnRock(.15,aquarium.rightRock.position,[],{crowdOnReturn:true})
 feedOnRock(5/6,aquarium.centerRock.position,Array.from({length:7},(_,i)=>(5/6+(i+1)/8)%1))
+
+// A new resident's patrol slot would run through a blue slug feeding on the right rock.
+{
+  const eater=new Group(), patrol=createCrawl(eater,aquarium,.85,60,false,.45)
+  eater.userData.crawlRadius=1.43
+  patrol.advance(0)
+  const home=eater.position.clone(), yaw=eater.rotation.y
+  const residents=[eater]
+  const meal=createSpongeMeal(eater,aquarium.rightRock.position,ground,residents,aquarium.seaweed.canopies)
+  for (let i=0;i<2200 && meal.stage!=='eating';i++) {
+    meal.advance(.1,home,yaw)
+    meal.graze(.1,out=>out.copy(eater.position),()=>true)
+  }
+  assert.equal(meal.stage,'eating')
+  const feedingPosition=eater.position.clone()
+  for (const count of [2,12]) {
+    const crawlers=[patrol]
+    eater.scale.setScalar(residentCrawlScale(count))
+    for (let i=1;i<count;i++) {
+      const other=new Group()
+      other.userData.crawlRadius=1.43
+      const crawl=createCrawl(other,aquarium,(.85+i/count)%1,60,false,eater.scale.x)
+      crawlers.push(crawl)
+    }
+    const point=new Vector3()
+    assert(crawlers.some(c=>!meal.canPlace(c.pointAt(c.progress,point),c.slug)))
+    if (count===12) {
+      // No layout at capacity leaves this long feeding lane clear. Return before placing anyone.
+      assert.equal(spaceCrawlers(crawlers,patrol,meal.canPlace),false)
+      eater.scale.setScalar(.45)
+      meal.returnToPatrol()
+      meal.advance(0,home,yaw)
+      assert(eater.position.equals(feedingPosition))
+      for (let i=0;i<6000 && !meal.onPatrol;i++) {
+        const previous=eater.position.clone()
+        meal.advance(.1,home,yaw)
+        assert(eater.position.distanceTo(previous)<=.006)
+      }
+      assert(meal.waiting && eater.position.distanceTo(home)<.001)
+      for (const {slug} of crawlers) slug.scale.setScalar(residentCrawlScale(count))
+      // The remaining sponge occupies a required slot, so the scene removes it after the return.
+      assert.equal(spaceCrawlers(crawlers,patrol,meal.canPlace),false)
+      meal.dispose()
+      assert(spaceCrawlers(crawlers,patrol))
+      patrol.advance(0)
+      assert(eater.position.distanceTo(home)<1e-9)
+      break
+    }
+    assert(spaceCrawlers(crawlers,patrol,meal.canPlace))
+    for (const crawl of crawlers) {
+      if (crawl===patrol) continue
+      crawl.advance(0)
+      assert(meal.canPlace(crawl.slug.position,crawl.slug))
+      if (count===2) residents.push(crawl.slug)
+    }
+    if (count===2) assert(eater.position.equals(feedingPosition))
+  }
+}
+
+// Yielding stops travel immediately and eases the planted gait down and back up.
+{
+  const slug=new Group(), crawl=createCrawl(slug,aquarium,.25,60,false,.45)
+  crawl.wake()
+  assert.equal(crawl.advance(3),1)
+  const before=crawl.progress
+  const step=clear=>crawl.advance(.1,undefined,()=>true,1,()=>clear)
+  const first=step(false)
+  assert(first<1 && first>.9)
+  for (let i=0;i<20;i++) step(false)
+  assert.equal(crawl.progress,before)
+  assert.equal(step(false),0)
+  const resumed=step(true)
+  assert(resumed>0 && resumed<.05)
+  assert(crawl.progress>before)
+}
+
+// When the last surface slot holds the jelly, re-place it before the new swimmer is drawn.
+{
+  const swimmers=[],occupied=[]
+  for (let i=0;i<11;i++) {
+    const slug=new Group(), drift=createSurfaceDrift(slug,i/12,7)
+    drift.advance(0,false)
+    swimmers.push({slug,drift})
+    occupied.push(drift.offset)
+  }
+  const {slug,drift}=swimmers[10], bodies=swimmers.map(s=>s.slug)
+  const meal=createSurfaceMeal(slug,drift.progress,bodies)
+  const slot=freeSurfaceOffset(0,occupied,12,7,meal.food.position)
+  const newcomer=new Group()
+  createSurfaceDrift(newcomer,slot,7).advance(0,false)
+  const distance=()=>Math.hypot(newcomer.position.x-meal.food.position.x,newcomer.position.z-meal.food.position.z)
+  assert(distance()<.9)
+  const alternate=freeSurfaceOffset(0,occupied.slice(1),12,7,meal.food.position)
+  assert.equal(alternate,0)
+  bodies.push(newcomer)
+  meal.advance(0,drift.progress,false)
+  assert(distance()>.9)
+  meal.dispose()
+}
+
+// A feeder which leaves mid-stride keeps its gait, then eases back onto patrol after the meal.
+{
+  const slug=new Group(), crawl=createCrawl(slug,aquarium,.5,60,false,.45)
+  crawl.wake()
+  const effort=crawl.advance(3)
+  assert.equal(effort,1)
+  const meal=createSpongeMeal(slug,new Vector3(3.6,0,-1.2),ground,[slug])
+  assert(!meal.waiting)
+  assert.equal(meal.advance(0,slug.position,slug.rotation.y,effort),effort)
+  crawl.resumeCrawl(.12)
+  assert.equal(crawl.advance(0),.12)
+  assert(crawl.advance(.05)<.13)
+  meal.dispose()
+}
 
 // When the mouth cannot reach a patch from any angle, release the patrol and allow re-placement.
 {
@@ -125,7 +273,7 @@ feedOnRock(5/6,aquarium.centerRock.position,Array.from({length:7},(_,i)=>(5/6+(i
   slug.position.copy(home)
   const meal=createSpongeMeal(slug,new Vector3(),()=>0,[slug])
   let retreated=false
-  for (let tick=0;tick<4000 && !meal.waiting;tick++) {
+  for (let tick=0;tick<24000 && !meal.waiting;tick++) {
     meal.advance(.05,home,0)
     meal.graze(.05,out=>out.copy(slug.position),()=>false)
     if (meal.stage==='retrying') retreated=true
@@ -147,6 +295,18 @@ let last=start
 for (const p of route.points) {
   assert(clearFeedingPath(last,p,feeder,[passer]))
   last=p
+}
+
+// Offer prey at the bottom of a swell and compare the first frame to undisturbed drift.
+{
+  const fed=new Group(), drifting=new Group()
+  const a=createSurfaceDrift(fed,0), b=createSurfaceDrift(drifting,0)
+  a.advance(5,false)
+  b.advance(5,false)
+  assert(fed.position.y<2.5)
+  a.advance(.05,false,true)
+  b.advance(.05,false)
+  assert(fed.position.distanceTo(drifting.position)<.001,'Offering prey jolted the drifter upwards')
 }
 
 for (let i=0;i<24;i++) {

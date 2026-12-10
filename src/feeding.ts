@@ -1,6 +1,7 @@
 import * as T from 'three'
-import {canEnterLane, canPassFeeder, clearFeedingPath, findFeedingRoute, type FeedingSeat} from './feedingRoute.ts'
-import {surfacePoint} from './surfaceDrift.ts'
+import {crawlSpeed} from './crawl.ts'
+import {canEnterLane, canPassFeeder, clearFeedingPath, clearsLane, findFeedingRoute, type FeedingSeat} from './feedingRoute.ts'
+import {clearsJelly,surfacePoint} from './surfaceDrift.ts'
 
 type HeightAt=(x:number,z:number)=>number
 type MealStage='approaching'|'eating'|'returning'|'retrying'|'finished'
@@ -49,7 +50,7 @@ export function createSpongeMeal(slug:T.Group, point:T.Vector3, heightAt:HeightA
   const location=slug.position.clone(), contact=new T.Vector3(), sample=new T.Vector3(), mouth=new T.Vector3()
   const preferred=Math.atan2(-direction.z,direction.x)
   const seatCount=24
-  let heading=slug.rotation.y, stage:MealStage='approaching', index=0, biteTime=0
+  let heading=slug.rotation.y, effort=0, stage:MealStage='approaching', index=0, biteTime=0
   let route:ReturnType<typeof findFeedingRoute>, retryIn=0, blockedTime=0, seated=false, onPatrol=true
   const rejected=new Set<number>()
   const lanes:T.Vector3[][]=[]
@@ -91,8 +92,11 @@ export function createSpongeMeal(slug:T.Group, point:T.Vector3, heightAt:HeightA
     if (onPatrol && !clear(home,home)) return
     const returning=stage==='returning' || stage==='retrying'
     const goals=returning ? [{point:home.clone(),heading:homeHeading,cost:0}] : seats()
-    route=findFeedingRoute(location,goals,slug,residents,canopies)
-    if (route && !returning) lanes.push([location.clone(),...route.points,...feedingPositions(route.seat.point)])
+    route=findFeedingRoute(location,goals,slug,residents,canopies,returning ? lanes.flat() : [])
+    if (route) {
+      if (onPatrol) lanes.length=0
+      lanes.push([location.clone(),...route.points,...(returning ? [] : feedingPositions(route.seat.point))])
+    }
   }
   plot(location,heading)
   function resetPatrol() {
@@ -105,7 +109,7 @@ export function createSpongeMeal(slug:T.Group, point:T.Vector3, heightAt:HeightA
     rejected.clear()
     if (index<lobes.length) stage='approaching'
   }
-  function advance(seconds:number,home:T.Vector3,homeHeading:number) {
+  function advance(seconds:number,home:T.Vector3,homeHeading:number,patrolEffort=0) {
     if (slug.scale.x!==routeScale) {
       // A new body size changes the feeding seat and the clearance along each leg.
       routeScale=slug.scale.x
@@ -114,9 +118,11 @@ export function createSpongeMeal(slug:T.Group, point:T.Vector3, heightAt:HeightA
       retryIn=0
     }
     if (onPatrol) {
+      if (route && (home.x!==location.x || home.z!==location.z || !clear(home,home))) route=undefined
       location.copy(home)
       heading=homeHeading
-      if (stage==='returning') { stage='finished'; return }
+      effort=patrolEffort
+      if (stage==='returning') { stage='finished'; return effort }
     }
     const returning=stage==='returning' || stage==='retrying'
     if (returning && route && (route.seat.point.x!==home.x || route.seat.point.z!==home.z)) route=undefined
@@ -135,9 +141,13 @@ export function createSpongeMeal(slug:T.Group, point:T.Vector3, heightAt:HeightA
       const shuffle=atSeat && distance<.18
       const yaw=shuffle ? route.seat.heading : Math.atan2(-dz,dx)
       const error=Math.atan2(Math.sin(yaw-heading),Math.cos(yaw-heading))
-      heading+=T.MathUtils.clamp(error,-seconds*2.1,seconds*2.1)
+      const turn=error*-Math.expm1(-seconds*.8)
+      heading+=T.MathUtils.clamp(turn,-seconds*.45,seconds*.45)
+      const alignment=shuffle ? 1 : Math.max(0,Math.cos(error))
+      const targetEffort=distance>.001 ? (.22+.78*T.MathUtils.smoothstep(distance,0,.24))*alignment : 0
+      effort+=(targetEffort-effort)*-Math.expm1(-seconds*.9)
       if (distance>.001) {
-        const travel=Math.min(distance,seconds*.36*(shuffle ? 1 : Math.max(0,Math.cos(error))))
+        const travel=Math.min(distance,seconds*crawlSpeed*effort*alignment)
         location.x+=travel*dx/distance
         location.z+=travel*dz/distance
       } else if (!atSeat) route.points.shift()
@@ -148,12 +158,16 @@ export function createSpongeMeal(slug:T.Group, point:T.Vector3, heightAt:HeightA
           retryIn=2
         } else if (returning) stage='finished'
       }
-    } else if (!onPatrol && !returning && (blockedTime+=seconds)>=3) {
-      stage='retrying'
-      retryIn=0
+    } else if (!onPatrol) {
+      effort*=Math.exp(-seconds*.9)
+      if (!returning && (blockedTime+=seconds)>=3) {
+        stage='retrying'
+        retryIn=0
+      }
     }
     slug.position.set(location.x,0,location.z)
     slug.rotation.y=heading
+    return effort
   }
 
   // Called after the foot and head have been fitted to the actual rock for this frame.
@@ -191,7 +205,26 @@ export function createSpongeMeal(slug:T.Group, point:T.Vector3, heightAt:HeightA
   function canPass(from:T.Vector3,to:T.Vector3,resident:T.Group) {
     return onPatrol || (canPassFeeder(from,to,resident,slug) && lanes.every(lane=>canEnterLane(from,to,resident,slug,lane)))
   }
-  return {food,advance,graze,canPass,get waiting(){return onPatrol && !route},get stage(){return stage},dispose:()=>clearFood(food)}
+  function canPlace(point:T.Vector3,resident:T.Group) {
+    if (!onPatrol) {
+      // Keep the departure slot and the continuous path back to it free after a roster edit.
+      const departure=lanes[0][0]
+      if (resident===slug) return Math.hypot(point.x-departure.x,point.z-departure.z)<1e-7
+      if (!lanes.every(lane=>clearsLane(point,resident,slug,lane))) return false
+    }
+    if (resident===slug) return true
+    const radius=(resident.userData.crawlRadius ?? 1.85)*resident.scale.x
+    return (onPatrol || canPassFeeder(point,point,resident,slug)) && lobes.every(({lobe})=>
+      !lobe.visible || Math.hypot(point.x-lobe.position.x,point.z-lobe.position.z)>=radius+.12*lobe.scale.x)
+  }
+  function returnToPatrol() {
+    if (stage==='returning' || stage==='retrying') return
+    stage='retrying'
+    route=undefined
+    retryIn=0
+  }
+  return {food,advance,graze,canPass,canPlace,returnToPatrol,get onPatrol(){return onPatrol},
+    get waiting(){return onPatrol && !route},get stage(){return stage},dispose:()=>clearFood(food)}
 }
 
 export function createSurfaceMeal(slug:T.Group, progress:number, swimmers:T.Group[]) {
@@ -219,7 +252,7 @@ export function createSurfaceMeal(slug:T.Group, progress:number, swimmers:T.Grou
     // The longest posed fan stays inside 1.56 model units; include the jelly's fringe.
     for (const other of swimmers) {
       if (other===slug && !launch) continue
-      if (Math.hypot(candidate.x-other.position.x,candidate.z-other.position.z)<1.56*other.scale.x+.20) return false
+      if (!clearsJelly(other.position.x,other.position.z,candidate,other.scale.x)) return false
     }
     food.position.copy(candidate)
     lead=gap

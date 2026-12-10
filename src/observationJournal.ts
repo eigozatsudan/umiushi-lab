@@ -13,7 +13,7 @@ function isReadableCard(card:Partial<Observation>|null):card is Observation {
     typeof card.time==='number' && Number.isFinite(new Date(card.time).getTime())
 }
 
-function openJournal(upgrade:boolean): Promise<IDBDatabase> {
+function openJournal(upgrade:boolean,onBlocked?:()=>void): Promise<IDBDatabase> {
   return new Promise((resolve,reject)=>{
     const request = upgrade ? indexedDB.open('umiushi-observations',2) : indexedDB.open('umiushi-observations')
     request.onupgradeneeded = event=>{
@@ -21,13 +21,18 @@ function openJournal(upgrade:boolean): Promise<IDBDatabase> {
         : request.transaction!.objectStore('cards')
       if (request.result.version>=2) cards.createIndex('time','time')
     }
-    request.onsuccess = ()=>resolve(request.result)
+    request.onblocked = ()=>onBlocked?.()
+    request.onsuccess = ()=>{
+      const db=request.result
+      db.onversionchange=()=>db.close()
+      resolve(db)
+    }
     request.onerror = ()=>reject(request.error)
   })
 }
 
-async function useCards<T>(mode:IDBTransactionMode, operation:(cards:IDBObjectStore)=>IDBRequest<T>, upgrade=true):Promise<T> {
-  const db = await openJournal(upgrade)
+async function useCards<T>(mode:IDBTransactionMode, operation:(cards:IDBObjectStore)=>IDBRequest<T>, upgrade=true,onBlocked?:()=>void):Promise<T> {
+  const db = await openJournal(upgrade,onBlocked)
   try {
     const transaction = db.transaction('cards',mode)
     const request = operation(transaction.objectStore('cards'))
@@ -58,7 +63,7 @@ export async function highestObservedNumber() {
 
 type PagePosition = { time:IDBValidKey, id:IDBValidKey }
 
-async function readPage(before?:PagePosition) {
+async function readPage(before:PagePosition|undefined,onBlocked:()=>void) {
   const records:{id:number,card:Observation}[]=[]
   let next:PagePosition|undefined, hasMore=false, skipped=0, seen=0
   await useCards('readonly',cards=>{
@@ -85,7 +90,7 @@ async function readPage(before?:PagePosition) {
       cursor.continue()
     }
     return request
-  })
+  },true,onBlocked)
   return {records,next,hasMore,skipped}
 }
 
@@ -122,6 +127,17 @@ export function setupObservationJournal(canvas:HTMLCanvasElement, capture?:Captu
   }
   const captureLabel = button.textContent
   let feedbackTimer = 0
+  let captureNumber=0, encodedNumber=0, migrationBlocked=false
+  const waitLabel='撮影する（履歴更新待ち）'
+  function showMigrationWait() {
+    migrationBlocked=true
+    historyStatus.textContent='この画面は開いたまま、旧版の水槽を開いている他のタブを閉じてください。'+
+      (capture ? '撮影は続けられます。閉じると写真を自動で保存します。' : '閉じると観察履歴を表示します。')
+    if (capture && encodedNumber===captureNumber) {
+      button.disabled=false
+      button.textContent=waitLabel
+    }
+  }
   const formatter = new Intl.DateTimeFormat('ja-JP',{dateStyle:'medium',timeStyle:'medium'})
 
   const displayed=new Set<number>()
@@ -194,7 +210,7 @@ export function setupObservationJournal(canvas:HTMLCanvasElement, capture?:Captu
   async function loadPage() {
     more.disabled=true
     try {
-      const page=await readPage(before)
+      const page=await readPage(before,showMigrationWait)
       for (const {id,card} of page.records) display(card,id)
       before=page.next
       skipped+=page.skipped
@@ -207,6 +223,8 @@ export function setupObservationJournal(canvas:HTMLCanvasElement, capture?:Captu
       more.hidden=false
       more.textContent='読み込みを再試行'
     } finally {
+      migrationBlocked=false
+      if (capture && button.textContent===waitLabel) button.textContent=captureLabel
       more.disabled=false
     }
   }
@@ -216,6 +234,7 @@ export function setupObservationJournal(canvas:HTMLCanvasElement, capture?:Captu
   if (!capture) return
   button.disabled = false
   button.onclick = async ()=>{
+    const number=++captureNumber
     window.clearTimeout(feedbackTimer)
     button.classList.remove('saved')
     button.textContent = '保存中…'
@@ -231,26 +250,37 @@ export function setupObservationJournal(canvas:HTMLCanvasElement, capture?:Captu
       const image = await new Promise<Blob|null>(resolve=>snapshot.toBlob(resolve,'image/jpeg',.85))
       if (!image) throw new Error('Empty snapshot')
       const card = {...metadata,image}
+      // Each encoded snapshot can wait for storage independently of the next capture.
+      encodedNumber=number
+      if (migrationBlocked) showMigrationWait()
       let id:number|undefined
       try {
-        id=Number(await useCards('readwrite',cards=>cards.add(card)))
-        status.textContent = '観察カードをこの端末に保存しました。'
-        button.textContent = '✓ 保存しました'
-        button.classList.add('saved')
+        id=Number(await useCards('readwrite',cards=>cards.add(card),true,showMigrationWait))
+        if (migrationBlocked) {
+          migrationBlocked=false
+          historyStatus.textContent=''
+        }
+        if (number===captureNumber) {
+          status.textContent = '観察カードをこの端末に保存しました。'
+          button.textContent = '✓ 保存しました'
+          button.classList.add('saved')
+        }
       } catch {
         status.textContent = '端末に保存できませんでした。カードはページを閉じるまで表示されます。'
-        button.textContent = '一時表示のみ'
+        if (number===captureNumber) button.textContent = '一時表示のみ'
       }
       display(card,id)
     } catch {
       status.textContent = '撮影できませんでした。水槽が表示されてからもう一度お試しください。'
       button.textContent = '撮影できません'
     } finally {
-      button.disabled = false
-      feedbackTimer = window.setTimeout(()=>{
-        button.textContent = captureLabel
-        button.classList.remove('saved')
-      },2400)
+      if (number===captureNumber) {
+        button.disabled = false
+        feedbackTimer = window.setTimeout(()=>{
+          button.textContent = captureLabel
+          button.classList.remove('saved')
+        },2400)
+      }
     }
   }
 }

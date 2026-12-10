@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import {onTankTap} from '../src/tankTap.ts'
+import {BoxGeometry, Group, Mesh, Raycaster, Vector3} from 'three'
+import {pickVisible} from '../src/sightLines.ts'
 
 const canvas=new EventTarget()
 canvas.getBoundingClientRect=()=>({left:10,right:110,top:20,bottom:100})
@@ -34,3 +36,17 @@ pointer('pointerup',40,0,0)
 pointer('pointerdown',11,0,1)
 pointer('pointerup',10,0,0)
 assert.deepEqual(taps,[[10,50]])
+
+// A retracted mouth retains its geometry in front of the feeding rock.
+const mouth=new Mesh(new BoxGeometry()), rock=new Mesh(new BoxGeometry())
+const head=new Group().add(mouth)
+head.position.y=2
+head.updateMatrixWorld(true)
+const ray=new Raycaster(new Vector3(0,4,0),new Vector3(0,-1,0))
+const pick=()=>pickVisible(ray,[head,rock])?.object
+assert.equal(pick(),mouth)
+mouth.visible=false
+assert.equal(pick(),rock)
+mouth.visible=true
+head.visible=false
+assert.equal(pick(),rock)

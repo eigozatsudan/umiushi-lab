@@ -7,14 +7,16 @@ let browser
 try {
   await server.listen()
   browser=await chromium.launch()
-  const page=await browser.newPage()
+  const context=await browser.newContext()
+  const page=await context.newPage()
   const errors=[]
   page.on('pageerror',error=>errors.push(error.message))
   // Exercise the real journal and page markup without requiring a GPU.
-  await page.route('**/src/main.ts',route=>route.fulfill({contentType:'text/javascript',body:''}))
-  await page.goto('http://127.0.0.1:'+server.httpServer.address().port)
-  await page.evaluate(async ()=>{
-    const {setupObservationJournal}=await import('/src/observationJournal.ts')
+  await context.route('**/src/main.ts',route=>route.fulfill({contentType:'text/javascript',body:''}))
+  const url='http://127.0.0.1:'+server.httpServer.address().port
+  const legacy=await context.newPage()
+  await legacy.goto(url)
+  await legacy.evaluate(async ()=>{
     const canvas=document.querySelector('#tank')
     const image=await new Promise(resolve=>canvas.toBlob(resolve))
     const db=await new Promise(resolve=>{
@@ -34,26 +36,52 @@ try {
     cards.add({...shared,specimen:'#008 コリフェリナ'})
     cards.add({image})
     await new Promise(resolve=>{tx.oncomplete=resolve})
-
-    // Hold the old database open so the first history query cannot finish.
-    setupObservationJournal(canvas,()=>({view:'specimen',specimen:'撮影中の個体',time:300,lighting:'夜'}))
+    window.legacyJournal=db
+  })
+  await page.goto(url)
+  await page.evaluate(async ()=>{
+    const {setupObservationJournal}=await import('/src/observationJournal.ts')
+    const canvas=document.querySelector('#tank')
+    document.querySelector('.view-tools').inert=false
+    let shot=0
+    setupObservationJournal(canvas,()=>({view:'specimen',specimen:'撮影した個体'+(++shot),time:300+shot,lighting:'夜'}))
     const button=document.querySelector('#capture')
     if (button.disabled) throw new Error('History is blocking capture')
     button.click()
     if (button.textContent!=='保存中…') throw new Error('Capture did not start during migration')
-    db.close()
   })
+  await page.waitForFunction(()=>document.querySelector('#history-status').textContent.includes('他のタブを閉じて'))
+  await page.evaluate(async ()=>{
+    const {setupPopulationEditor}=await import('/src/population.ts')
+    localStorage.setItem('umiushi-population-v1','[]')
+    const residents=[]
+    setupPopulationEditor(residents,()=>undefined,saved=>residents.splice(0,residents.length,...saved))
+    document.querySelector('.population').open=true
+    const plus=document.querySelector('#population-editor button[aria-label$="増やす"]')
+    plus.click()
+    plus.click()
+  })
+  await page.waitForFunction(()=>document.querySelector('#population-notice').textContent.includes('タブを閉じて'))
+  assert.equal(await page.locator('#population-editor button:enabled').count(),0)
+  assert.equal(await page.locator('#population-count').textContent(),'0')
+  const capture=page.locator('#capture')
+  await capture.click()
+  await page.waitForFunction(()=>!document.querySelector('#capture').disabled)
+  await legacy.close()
+  await page.waitForFunction(()=>document.querySelector('#population-count').textContent==='1')
+  assert.equal(await page.locator('#population-notice').textContent(),'')
+  assert(await page.getByRole('button',{name:'アオウミウシを1匹増やす',exact:true}).isEnabled())
   const titles=page.locator('#observation-cards figcaption strong')
   await page.waitForFunction(()=>document.querySelector('#capture').classList.contains('saved') &&
     !document.querySelector('#journal-more').hidden)
-  assert([24,25].includes(await titles.count()))
-  assert.deepEqual((await titles.allTextContents()).slice(0,2),['撮影中の個体','0'])
+  assert([24,25,26].includes(await titles.count()))
+  assert.deepEqual((await titles.allTextContents()).slice(0,3),['撮影した個体2','撮影した個体1','0'])
   assert.match(await page.locator('#history-status').textContent(),/1件/)
   for (let i=0;i<2;i++) await page.click('#journal-more')
   await page.waitForSelector('#journal-more',{state:'hidden'})
   const all=await titles.allTextContents()
-  assert.equal(all.length,58)
-  assert.equal(new Set(all.slice(0,54)).size,54,'Paging across equal timestamps must preserve every card once')
+  assert.equal(all.length,59)
+  assert.equal(new Set(all.slice(2,55)).size,53,'Paging across equal timestamps must preserve every card once')
   // Open the next card before the browser delivers the first dialog's close event.
   const reopened=await page.evaluate(async ()=>{
     const dialog=document.querySelector('#journal-photo')

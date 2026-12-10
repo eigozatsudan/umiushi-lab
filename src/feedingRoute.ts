@@ -54,6 +54,14 @@ function distanceToLeg(p:Vector3,a:Vector3,b:Vector3) {
   return Math.hypot(p.x-a.x-t*dx,p.z-a.z-t*dz)
 }
 
+export function clearsLane(point:Vector3,resident:Group,eater:Group,lane:Vector3[]) {
+  const clearance=residentRadius(resident)+eaterRadius*eater.scale.x
+  for (let i=1;i<lane.length;i++) {
+    if (distanceToLeg(point,lane[i-1],lane[i])<clearance) return false
+  }
+  return true
+}
+
 export function canEnterLane(from:Vector3,to:Vector3,resident:Group,eater:Group,lane:Vector3[]) {
   const clearance=residentRadius(resident)+eaterRadius*eater.scale.x
   for (let i=1;i<lane.length;i++) {
@@ -65,14 +73,15 @@ export function canEnterLane(from:Vector3,to:Vector3,resident:Group,eater:Group,
 
 export type FeedingSeat={point:Vector3, heading:number, cost:number}
 
-export function findFeedingRoute(start:Vector3,seats:FeedingSeat[],eater:Group,others:Group[],canopies:Plane[][]=[]) {
+export function findFeedingRoute(start:Vector3,seats:FeedingSeat[],eater:Group,others:Group[],canopies:Plane[][]=[],
+  waypoints:Vector3[] = []) {
   const margin=eaterRadius*eater.scale.x
   const inside=(p:Vector3)=>Math.abs(p.x)<=4.49-margin && Math.abs(p.z)<=2.74-margin
   const clear=(a:Vector3,b:Vector3)=>clearFeedingPath(a,b,eater,others,canopies)
   const distance=(a:Vector3,b:Vector3)=>Math.hypot(a.x-b.x,a.z-b.z)
   const goals=seats.filter(s=>inside(s.point) && clear(s.point,s.point))
   if (!goals.length) return
-  const nodes=[start]
+  const nodes=[start,...waypoints.filter(p=>inside(p) && clear(p,p))]
   // Adjacent offset planes meet at a corner the feeder can turn around.
   const clearance=canopyClearance(eater)+.01
   for (const planes of canopies) {
