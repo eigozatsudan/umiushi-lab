@@ -9,6 +9,10 @@ export function createGroundHeight(surfaces: T.Mesh[]) {
   const width = Math.ceil((bounds.max.x-bounds.min.x)/cell)+2
   const depth = Math.ceil((bounds.max.z-bounds.min.z)/cell)+2
   const heights = new Float32Array(width*depth).fill(bounds.min.y)
+  // Food touches the rendered triangles directly. Index them in coarser buckets
+  // alongside the conservative height field used by moving feet.
+  const bucketSize=8, columns=Math.ceil(width/bucketSize)
+  const buckets:T.Triangle[][]=Array.from({length:columns*Math.ceil(depth/bucketSize)},()=>[])
   const a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3()
   const normal = new T.Vector3(), edge = new T.Vector3()
   for (const mesh of surfaces) {
@@ -29,6 +33,12 @@ export function createGroundHeight(surfaces: T.Mesh[]) {
       const z0 = Math.floor((Math.min(a.z,b.z,c.z)-bounds.min.z)/cell)
       const x1 = Math.ceil((Math.max(a.x,b.x,c.x)-bounds.min.x)/cell)
       const z1 = Math.ceil((Math.max(a.z,b.z,c.z)-bounds.min.z)/cell)
+      const triangle=new T.Triangle(a.clone(),b.clone(),c.clone())
+      for (let z=Math.floor(z0/bucketSize);z<=Math.floor(z1/bucketSize);z++) {
+        for (let x=Math.floor(x0/bucketSize);x<=Math.floor(x1/bucketSize);x++) {
+          buckets[z*columns+x].push(triangle)
+        }
+      }
       for(let z=z0;z<=z1;z++) for(let x=x0;x<=x1;x++) {
         const px=bounds.min.x+(x+.5)*cell, pz=bounds.min.z+(z+.5)*cell
         if(edges.some(([p,q]) => (q.x-p.x)*(pz-p.z)-(q.z-p.z)*(px-p.x) >
@@ -46,7 +56,7 @@ export function createGroundHeight(surfaces: T.Mesh[]) {
     const k=z*width+x
     corners[k]=Math.max(heights[k],heights[k-1],heights[k-width],heights[k-width-1])
   }
-  return (x:number,z:number) => {
+  function heightAt(x:number,z:number) {
     const gx=T.MathUtils.clamp((x-bounds.min.x)/cell,0,width-2)
     const gz=T.MathUtils.clamp((z-bounds.min.z)/cell,0,depth-2)
     const ix=Math.floor(gx), iz=Math.floor(gz), k=iz*width+ix
@@ -54,4 +64,15 @@ export function createGroundHeight(surfaces: T.Mesh[]) {
     return T.MathUtils.lerp(T.MathUtils.lerp(corners[k],corners[k+1],tx),
       T.MathUtils.lerp(corners[k+width],corners[k+width+1],tx),tz)
   }
+  const ray=new T.Ray(new T.Vector3(),new T.Vector3(0,-1,0)), hit=new T.Vector3()
+  function surfaceAt(x:number,z:number) {
+    const ix=Math.floor((x-bounds.min.x)/(cell*bucketSize)), iz=Math.floor((z-bounds.min.z)/(cell*bucketSize))
+    ray.origin.set(x,bounds.max.y+1,z)
+    let top=bounds.min.y
+    for (const face of buckets[iz*columns+ix] ?? []) {
+      if (ray.intersectTriangle(face.a,face.b,face.c,true,hit)) top=Math.max(top,hit.y)
+    }
+    return top
+  }
+  return Object.assign(heightAt,{surfaceAt})
 }

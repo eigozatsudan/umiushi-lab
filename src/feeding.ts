@@ -18,18 +18,18 @@ function clearFood(group:T.Group) {
   for (const material of materials) material.dispose()
 }
 
-export function createSpongeMeal(slug:T.Group, point:T.Vector3, heightAt:HeightAt, residents:T.Group[], canopies:T.Plane[][]=[]) {
+export function createSpongeMeal(slug:T.Group, point:T.Vector3, heightAt:HeightAt & {surfaceAt?:HeightAt}, residents:T.Group[], canopies:T.Plane[][]=[]) {
   const food=new T.Group()
   const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.94,side:T.DoubleSide})
   // Each lobe has a raised lip and a dark recessed pore.
   const profile=[[.10,0],[.12,.04],[.098,.11],[.074,.14],[.042,.135],[.034,.087],[.001,.078]]
-  const geometry=new T.LatheGeometry(profile.map(([r,y])=>new T.Vector2(r,y)),12)
+  const geometry=new T.LatheGeometry(profile.map(([r,y])=>new T.Vector2(r,y)),48)
   const colors:number[]=[], color=new T.Color()
   const pos=geometry.getAttribute('position')
   for (let i=0;i<pos.count;i++) {
     const ring=i%profile.length
     color.setHex(ring>=5 ? 0x794733 : ring>=3 ? 0xe9b975 : 0xc78e59)
-    color.multiplyScalar(.95+.05*Math.cos(Math.floor(i/profile.length)*3))
+    color.multiplyScalar(.95+.05*Math.cos(Math.floor(i/profile.length)*2*Math.PI/8))
     colors.push(color.r,color.g,color.b)
   }
   geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3))
@@ -37,15 +37,32 @@ export function createSpongeMeal(slug:T.Group, point:T.Vector3, heightAt:HeightA
   if (direction.lengthSq()<.0001) direction.set(Math.cos(slug.rotation.y),0,-Math.sin(slug.rotation.y))
   direction.normalize()
   const across=new T.Vector3(-direction.z,0,direction.x)
+  const surfaceAt=heightAt.surfaceAt ?? heightAt
+  function fitLobe(lobe:T.Mesh<T.LatheGeometry>,size:number) {
+    lobe.scale.setScalar(size)
+    if (!size) return
+    const vertices=lobe.geometry.getAttribute('position')
+    for (let i=0;i<vertices.count;i++) {
+      const x=lobe.position.x+size*pos.getX(i), z=lobe.position.z+size*pos.getZ(i)
+      const rise=surfaceAt(x,z)-lobe.position.y
+      // The base follows the rock. Keep the pore above the supporting slope as it shrinks.
+      const y=pos.getY(i)
+      vertices.setY(i,y+(rise<0 ? rise*(1-T.MathUtils.smoothstep(y,0,.087)) : rise)/size)
+    }
+    vertices.needsUpdate=true
+    lobe.geometry.computeVertexNormals()
+    lobe.geometry.computeBoundingSphere()
+  }
   const lobes=[[-.19,.01,.79],[-.09,-.065,.94],[-.01,.064,1],[.09,-.035,1.08],[.18,.035,.82]].map(([along,side,size])=>{
-    const lobe=new T.Mesh(geometry,material)
+    const lobe=new T.Mesh(geometry.clone(),material)
     lobe.position.copy(point).addScaledVector(direction,along).addScaledVector(across,side)
     lobe.position.y=heightAt(lobe.position.x,lobe.position.z)
-    lobe.scale.setScalar(size)
+    fitLobe(lobe,size)
     lobe.castShadow=lobe.receiveShadow=true
     food.add(lobe)
     return {lobe,size}
   })
+  geometry.dispose()
 
   const location=slug.position.clone(), contact=new T.Vector3(), sample=new T.Vector3(), mouth=new T.Vector3()
   const preferred=Math.atan2(-direction.z,direction.x)
@@ -177,10 +194,11 @@ export function createSpongeMeal(slug:T.Group, point:T.Vector3, heightAt:HeightA
     const nextTime=Math.min(1,biteTime+seconds/.98)
     mouthPosition(mouth)
     let nearest=Infinity
-    for (let i=0;i<pos.count;i++) {
-      sample.fromBufferAttribute(pos,i).multiplyScalar(lobe.scale.x).add(lobe.position)
+    const vertices=lobe.geometry.getAttribute('position')
+    for (let i=0;i<vertices.count;i++) {
+      sample.fromBufferAttribute(vertices,i).multiplyScalar(lobe.scale.x).add(lobe.position)
       const distance=sample.distanceToSquared(mouth)
-      if (distance<nearest && sample.y>=heightAt(sample.x,sample.z)-.002) {
+      if (distance<nearest) {
         nearest=distance
         contact.copy(sample)
       }
@@ -193,7 +211,7 @@ export function createSpongeMeal(slug:T.Group, point:T.Vector3, heightAt:HeightA
     }
     stage='eating'
     biteTime=nextTime
-    lobe.scale.setScalar(size*(1-biteTime))
+    fitLobe(lobe,size*(1-biteTime))
     if (biteTime===1) {
       lobe.visible=false
       biteTime=0
@@ -242,43 +260,23 @@ export function createSurfaceMeal(slug:T.Group, progress:number, swimmers:T.Grou
     food.add(new T.Mesh(new T.TubeGeometry(curve,6,.009,5,false),fringe))
   }
   const track=new T.Vector2(), grasp=new T.Vector3()
-  let lead=.075, lateral=0, age=0, mealTime=0, stage:MealStage='approaching'
-  const candidate=new T.Vector3()
-  function placeAhead(progress:number,gap:number,offset:number,launch:boolean) {
-    surfacePoint(progress+gap,track)
-    const radius=track.length()
-    candidate.set(track.x*(1-offset/radius),3.32+.012*Math.sin(age*1.6),track.y*(1-offset/radius))
-    if (Math.abs(candidate.x)>4.29 || Math.abs(candidate.z)>2.54) return false
-    // The longest posed fan stays inside 1.56 model units; include the jelly's fringe.
-    for (const other of swimmers) {
-      if (other===slug && !launch) continue
-      if (!clearsJelly(other.position.x,other.position.z,candidate,other.scale.x)) return false
-    }
-    food.position.copy(candidate)
-    lead=gap
-    lateral=offset
-    return true
+  let inset=.98, age=0, mealTime=0, stage:MealStage='approaching'
+  // Float just inside the eater's own orbit slot. Closing the lateral distance
+  // keeps the whole approach clear even when all twelve slots are occupied.
+  function driftWithEater(progress:number) {
+    surfacePoint(progress+.020,track,inset)
+    food.position.set(track.x,3.32+.012*Math.sin(age*1.6),track.y)
   }
-  function floatAhead(progress:number,launch=false) {
-    if (placeAhead(progress,lead,lateral,launch)) return true
-    // Look between neighbours first, then to either side of the current.
-    for (const offset of [0,.24,-.24,.48,-.48,.72,-.72,.96,1.2]) {
-      for (let gap=lead;gap>=.019;gap-=.005) {
-        if (placeAhead(progress,gap,offset,launch)) return true
-      }
-    }
-  }
-  if (!floatAhead(progress,true)) {
+  driftWithEater(progress)
+  if (swimmers.some(other=>!clearsJelly(other.position.x,other.position.z,food.position,other.scale.x))) {
     clearFood(food)
     return
   }
   function advance(seconds:number, progress:number, reduced:boolean) {
     if (!reduced) age+=seconds
     if (stage==='approaching') {
-      // The bait rides the same current more slowly until it comes within reach.
-      lead=Math.max(.020,lead-seconds*.006)
-      lateral-=Math.sign(lateral)*Math.min(Math.abs(lateral),seconds*.12)
-      floatAhead(progress)
+      inset=Math.max(0,inset-seconds*.12)
+      driftWithEater(progress)
       grasp.set(.98,.12,-.08)
       slug.localToWorld(grasp)
       if (grasp.distanceTo(food.position)<.23) stage='eating'
@@ -286,9 +284,10 @@ export function createSurfaceMeal(slug:T.Group, progress:number, swimmers:T.Grou
     if (stage==='eating') {
       mealTime+=seconds
       const pull=T.MathUtils.smoothstep(mealTime,0,1.4)
-      grasp.set(.78+.43*pull,.22-.12*pull,-.12)
+      grasp.set(1.08,.10,-.12)
       slug.localToWorld(grasp)
-      food.position.lerp(grasp,-Math.expm1(-seconds*8))
+      driftWithEater(progress)
+      food.position.lerp(grasp,pull)
       food.rotation.y=slug.rotation.y
       const eaten=T.MathUtils.smoothstep(mealTime,1.4,5)
       food.scale.setScalar(1-eaten)

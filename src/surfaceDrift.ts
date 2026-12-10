@@ -4,8 +4,15 @@ import {EllipseCurve, Vector2, type Vector3, type Group} from 'three'
 const radiusX=3.7, radiusZ=1.99
 const orbit=new EllipseCurve(0,0,radiusX,radiusZ)
 
-export function surfacePoint(progress:number, point:Vector2) {
-  return orbit.getPointAt(progress%1,point)
+export function surfacePoint(progress:number, point:Vector2, inset=0) {
+  orbit.getPointAt(progress%1,point)
+  if (inset) {
+    const nx=point.x/(radiusX*radiusX), nz=point.y/(radiusZ*radiusZ)
+    const offset=inset/Math.hypot(nx,nz)
+    point.x-=nx*offset
+    point.y-=nz*offset
+  }
+  return point
 }
 
 function driftProgress(start:number,elapsed:number) {
@@ -44,8 +51,10 @@ export function createSurfaceDrift(slug: Group, start = Math.random(), elapsed =
   let swellTime = 0
   let tapAge = Infinity
   let initialResponse = 0
+  let peakResponse=1, decay=.9, turn=0
+  let turnOnWake=Math.random()<.5
   function tapResponse() {
-    return (1-(1-initialResponse)*Math.exp(-7*tapAge))*Math.exp(-.9*tapAge)
+    return (peakResponse+(initialResponse-peakResponse)*Math.exp(-7*tapAge))*Math.exp(-decay*tapAge)
   }
   let heading: number | undefined
   let crossflow = 0
@@ -74,8 +83,10 @@ export function createSurfaceDrift(slug: Group, start = Math.random(), elapsed =
 
     // The water carries the body sideways while its heading gradually catches up.
     const tangent = Math.atan2(-dz,dx)
+    const response=tapResponse()
+    const tapHeading=feeding || reducedMotion ? 0 : turn*response
     const target = prey ? Math.atan2(z-prey.z,prey.x-x)
-      : tangent + .65*Math.sin(elapsed*.095+seed) + .26*Math.sin(elapsed*.16-seed)
+      : tangent + .65*Math.sin(elapsed*.095+seed) + .26*Math.sin(elapsed*.16-seed) + tapHeading
     heading ??= target
     const error = Math.atan2(Math.sin(target-heading),Math.cos(target-heading))
     heading += error * -Math.expm1(-seconds*.43)
@@ -85,11 +96,15 @@ export function createSurfaceDrift(slug: Group, start = Math.random(), elapsed =
     slug.rotation.z = reducedMotion ? 0 : .047*Math.sin(elapsed*.51+seed)+.025*waves
 
     // A short rise and a longer decay keep a tap from snapping the body into a new pose.
-    return .19 + .19*current + .6*tapResponse()
+    return .19 + .19*current + .6*response
   }
   function wake() {
     if (tapAge<=.9) return false
     initialResponse=tapResponse()
+    turn=turnOnWake ? (Math.random()<.5 ? -1 : 1) : 0
+    peakResponse=turnOnWake ? .76 : 1
+    decay=turnOnWake ? .65 : 1.05
+    turnOnWake=!turnOnWake
     tapAge=0
     return true
   }

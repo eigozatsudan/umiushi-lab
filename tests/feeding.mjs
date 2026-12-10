@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {Group, Vector3} from 'three'
+import {Group, Raycaster, Vector3} from 'three'
 import {createSpongeMeal,createSurfaceMeal} from '../src/feeding.ts'
 import {createAquarium} from '../src/aquarium.ts'
 import {createSeaSlug} from '../src/seaSlug.ts'
@@ -10,6 +10,29 @@ import {createSurfaceDrift,freeSurfaceOffset} from '../src/surfaceDrift.ts'
 
 const aquarium=createAquarium(), ground=createGroundHeight(aquarium.surfaces)
 const tank=new Group()
+// Check every foot vertex against the rendered triangles on the steep right flank.
+{
+  const slug=new Group()
+  createCrawl(slug,aquarium,.15,60,false,.45).advance(0)
+  const meal=createSpongeMeal(slug,new Vector3(3.548293,0,-.951447),ground,[slug])
+  const ray=new Raycaster(new Vector3(),new Vector3(0,-1,0)), vertex=new Vector3()
+  for (const lobe of meal.food.children) {
+    const vertices=lobe.geometry.getAttribute('position')
+    const rings=lobe.geometry.parameters.points.length
+    for (let i=0;i<vertices.count;i+=rings) {
+      lobe.localToWorld(vertex.fromBufferAttribute(vertices,i))
+      ray.ray.origin.set(vertex.x,4,vertex.z)
+      assert(Math.abs(ray.intersectObjects(aquarium.surfaces)[0].point.y-vertex.y)<.001)
+      if (i+rings<vertices.count) {
+        const next=lobe.localToWorld(new Vector3().fromBufferAttribute(vertices,i+rings))
+        vertex.lerp(next,.5)
+        ray.ray.origin.set(vertex.x,4,vertex.z)
+        assert(vertex.y-ray.intersectObjects(aquarium.surfaces)[0].point.y<.01,'A sponge rim bridges a crease in the rock')
+      }
+    }
+  }
+  meal.dispose()
+}
 function feedOnRock(start,point,occupied,{editRoster=false,growAtBend=false,crowdOnReturn=false}={}) {
   const model=createSeaSlug(), slug=model.slug
   const crawl=createCrawl(slug,aquarium,start,60,false,growAtBend ? .40 : .45)
@@ -212,7 +235,7 @@ feedOnRock(5/6,aquarium.centerRock.position,Array.from({length:7},(_,i)=>(5/6+(i
 // Yielding stops travel immediately and eases the planted gait down and back up.
 {
   const slug=new Group(), crawl=createCrawl(slug,aquarium,.25,60,false,.45)
-  crawl.wake()
+  crawl.resumeCrawl(0)
   assert.equal(crawl.advance(3),1)
   const before=crawl.progress
   const step=clear=>crawl.advance(.1,undefined,()=>true,1,()=>clear)
@@ -226,7 +249,7 @@ feedOnRock(5/6,aquarium.centerRock.position,Array.from({length:7},(_,i)=>(5/6+(i
   assert(crawl.progress>before)
 }
 
-// When the last surface slot holds the jelly, re-place it before the new swimmer is drawn.
+// Even the last surface slot stays clear without moving a visible jelly on a roster edit.
 {
   const swimmers=[],occupied=[]
   for (let i=0;i<11;i++) {
@@ -241,11 +264,13 @@ feedOnRock(5/6,aquarium.centerRock.position,Array.from({length:7},(_,i)=>(5/6+(i
   const newcomer=new Group()
   createSurfaceDrift(newcomer,slot,7).advance(0,false)
   const distance=()=>Math.hypot(newcomer.position.x-meal.food.position.x,newcomer.position.z-meal.food.position.z)
-  assert(distance()<.9)
-  const alternate=freeSurfaceOffset(0,occupied.slice(1),12,7,meal.food.position)
+  assert(distance()>.9)
+  const alternate=freeSurfaceOffset(0,occupied.slice(1),12,7,newcomer.position)
   assert.equal(alternate,0)
   bodies.push(newcomer)
+  const before=meal.food.position.clone()
   meal.advance(0,drift.progress,false)
+  assert(meal.food.position.equals(before))
   assert(distance()>.9)
   meal.dispose()
 }
@@ -253,7 +278,7 @@ feedOnRock(5/6,aquarium.centerRock.position,Array.from({length:7},(_,i)=>(5/6+(i
 // A feeder which leaves mid-stride keeps its gait, then eases back onto patrol after the meal.
 {
   const slug=new Group(), crawl=createCrawl(slug,aquarium,.5,60,false,.45)
-  crawl.wake()
+  crawl.resumeCrawl(0)
   const effort=crawl.advance(3)
   assert.equal(effort,1)
   const meal=createSpongeMeal(slug,new Vector3(3.6,0,-1.2),ground,[slug])
@@ -332,10 +357,12 @@ for (let i=0;i<24;i++) {
   const heldAt=new Vector3()
   let held=false, folded=false
   for (let tick=0;tick<500 && meal.stage!=='finished';tick++) {
+    const previous=meal.food.position.clone()
     for (const n of neighbours) n.other.advance(.05,reduced)
     const approaching=meal.stage==='approaching'
     drift.advance(.05,reduced,true,approaching ? meal.food.position : undefined)
     const grip=meal.advance(.05,drift.progress,reduced)
+    assert(meal.food.position.distanceTo(previous)<.05,'The jelly jumped between frames')
     clearOfSwimmers()
     if (approaching && meal.stage==='eating') {
       const reach=animal.localToWorld(new Vector3(.98,.12,-.08))

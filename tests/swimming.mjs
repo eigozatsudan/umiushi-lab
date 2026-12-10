@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {Vector3} from 'three'
+import {Group, Vector3} from 'three'
 import {createAquarium} from '../src/aquarium.ts'
 import {createCrawl} from '../src/crawl.ts'
 import {createSurfaceDrift, freeSurfaceOffset} from '../src/surfaceDrift.ts'
@@ -11,8 +11,8 @@ const ground=createGroundHeight(aquarium.surfaces)
 const model=createSeaSlug(3,'dancer')
 const swimmer=createCrawl(model.slug,aquarium,.25,8,true,.45)
 const blue=createCrawl(createSeaSlug().slug,aquarium,.5,1)
-assert(swimmer.wake(true))
-blue.wake(true)
+swimmer.advance(8)
+blue.wake()
 let airborne=false,landed=false,liftoffs=0,lastSwim=0
 const point=new Vector3()
 for(let tick=0;tick<900;tick++) {
@@ -37,7 +37,27 @@ for(let tick=0;tick<900;tick++) {
   }
 }
 assert(landed && liftoffs>=2)
-console.log('Tap, natural swimming, landing and tank bounds verified')
+console.log('Natural swimming, landing and tank bounds verified')
+
+const crowded=createCrawl(new Group(),aquarium,.25,1,true,.45)
+for (let i=0;i<80;i++) {
+  crowded.advance(.1,.26)
+  assert.equal(crowded.progress,.25)
+  assert.equal(crowded.swim,0,'A blocked swimmer should keep its foot on the ground')
+}
+let previousLift=0
+for (let i=0;i<30;i++) {
+  crowded.advance(.1,.7)
+  assert(Math.abs(crowded.swim-previousLift)<.06)
+  previousLift=crowded.swim
+}
+assert(crowded.progress>.25 && previousLift>.25)
+
+const planted=createCrawl(new Group(),aquarium,.15,60,false,.45)
+assert(planted.wake(.24,9))
+assert(planted.advance(1,.24,()=>false,9)>.25)
+assert.equal(planted.progress,.15)
+assert(!planted.wake(.24,9))
 
 // Isolate takeoff from changing terrain. A tap on a rock and on the sand
 // should give the same clearance, with a visible stroke before either liftoff.
@@ -52,10 +72,10 @@ for (const elevation of [0,.8]) {
     return dancer.slug.position.y-elevation
   }
   let priorHeight = frame(0)
-  assert(crawl.wake(true))
+  frame(30)
   frame(.8)
   assert(crawl.stroke>.25 && crawl.swim===0)
-  assert(!crawl.wake(true))
+  assert(!crawl.wake())
   let peak = 0, returned = false
   for (let i=0; i<300; i++) {
     const height = frame(.1)
@@ -65,6 +85,33 @@ for (const elevation of [0,.8]) {
     if (peak>.45 && crawl.swim===0) { returned=true; break }
   }
   assert(peak>.45 && peak<.75 && returned)
+}
+
+// Measure the visible response to successive wakes without starting automatic bouts between them.
+for (const canSwim of [false,true]) {
+  const crawler=createCrawl(new Group(),aquarium,.25,60,canSwim,.45)
+  const expected=canSwim ? ['crawl','pause','stretch','swim'] : ['crawl','pause','stretch']
+  let last
+  for (let cycle=0;cycle<3;cycle++) {
+    const seen=[]
+    for (let i=0;i<expected.length;i++) {
+      assert(crawler.wake())
+      assert(!crawler.wake(),'Repeated taps must let the reaction finish')
+      let moved=false, planted=false, lifted=false
+      for (let frame=0;frame<150;frame++) {
+        const previous=crawler.progress
+        const effort=crawler.advance(.2,undefined,()=>false)
+        if (crawler.progress!==previous) moved=true
+        else if (effort>.5) planted=true
+        if (crawler.swim>0) lifted=true
+      }
+      const response=lifted ? 'swim' : !moved ? 'stretch' : planted ? 'pause' : 'crawl'
+      assert.notEqual(response,last)
+      last=response
+      seen.push(response)
+    }
+    assert.deepEqual(seen.sort(),expected)
+  }
 }
 
 const dragon=createSeaSlug(0,'dragon')
@@ -127,6 +174,25 @@ const before=response.advance(55/60,false)
 assert(response.wake())
 assert(Math.abs(response.advance(0,false)-before)<1e-8)
 assert(response.advance(1/60,false)>before)
+
+// Fanning and turning produce distinct poses while the same current carries both animals.
+const nudged=new Group(), untouched=new Group()
+const a=createSurfaceDrift(nudged,.37), b=createSurfaceDrift(untouched,.37)
+a.advance(0,false)
+b.advance(0,false)
+const turns=[]
+for (let i=0;i<2;i++) {
+  assert(a.wake())
+  let angle=0
+  for (let tick=0;tick<300;tick++) {
+    a.advance(.1,false)
+    b.advance(.1,false)
+    assert(nudged.position.equals(untouched.position))
+    angle=Math.max(angle,Math.abs(nudged.rotation.y-untouched.rotation.y))
+  }
+  turns.push(angle)
+}
+assert(Math.min(...turns)<.001 && Math.max(...turns)>.12)
 
 // Fill the moving orbit, including replacements added well after startup.
 const swimmers=[]

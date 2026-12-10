@@ -135,15 +135,15 @@
   .viewer {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(188px, 27%);
-    grid-template-rows: 50px auto 1fr auto;
-    min-height: min(100dvh, 440px);
+    grid-template-rows: 50px auto minmax(0,1fr) auto;
+    height: min(100dvh, 440px);
   }
   .viewer .bar { grid-column: 1 / -1; height: 50px; }
   .viewport { grid-column: 1; grid-row: 2 / 5; height: auto; }
   .viewport canvas { position: absolute; inset: 0; }
   .lighting-shortcuts { grid-column:2; grid-row:2; grid-template-columns:repeat(3,minmax(0,1fr)); padding:8px 10px; }
   #lighting-label { grid-column:1 / -1; }
-  .viewer .observation-controls { grid-column: 2; grid-row: 3; align-content: start; gap: 6px; padding: 8px 10px 4px; border-top: 0; }
+  .viewer .observation-controls { grid-column: 2; grid-row: 3; align-content: start; min-height:0; overflow-y:auto; overscroll-behavior-y:contain; gap: 6px; padding: 8px 10px 4px; border-top: 0; }
   .observation-controls .id { display: grid; gap: 4px; }
   #specimen-select { min-height: 40px; }
   .spec-actions button { padding: 6px 2px; font-size: 12px; line-height: 1.4; }

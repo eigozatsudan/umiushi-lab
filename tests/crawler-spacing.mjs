@@ -55,7 +55,7 @@ for (const [i,kind] of ['exoptata','dancer','exoptata'].entries()) {
   fitRoster()
 }
 const leaderOrder=residents.slice().sort((a,b)=>a.crawl.progress-b.crawl.progress)
-for (const {crawl} of residents) crawl.wake(true)
+for (const {crawl} of residents) crawl.advance(60)
 for (let tick=0;tick<120;tick++) {
   leaderOrder.forEach(({crawl},i)=>crawl.advance(.1,leaderOrder[(i+1)%leaderOrder.length].crawl.progress,()=>true,residents.length))
   if (tick%20===0) checkClearance(tick/10)

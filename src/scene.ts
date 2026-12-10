@@ -601,9 +601,6 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
     for (const specimen of added) scene.add(specimen.slug)
     specimens.splice(0,specimens.length,...next)
     updateRoster()
-    if (jelly?.meal.stage==='approaching' && jelly.eater.drift) {
-      jelly.meal.advance(0,jelly.eater.drift.progress,reduced.matches)
-    }
     if (reflow) {
       for (const crawl of ground) crawl.advance(0)
       for (const specimen of specimens) if (specimen.crawl) updatePose(specimen,0)
@@ -654,10 +651,17 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
   }
   function wakeSelected() {
     if (!selected) return
-    const started=selected.drift?.wake() ?? selected.crawl?.wake(true)
-    if(started && selected.crawl) timeSinceStart=0
-    if (reduced.matches) {
-      wakeStatus.textContent=selected.id+(started ? ' が反応しました' : ' は活動中です')
+    const feedingStatus=sponge?.eater===selected ? spongeStatus : jelly?.eater===selected ? preyStatus : undefined
+    let started=false
+    if (!feedingStatus) {
+      const {crawl,drift,slug}=selected
+      const meal=sponge?.meal
+      started=drift?.wake() ?? crawl?.wake(leaders.get(crawl)?.progress,leaders.size,
+        meal ? (from,to)=>meal.canPass(from,to,slug) : undefined) ?? false
+      if (started && crawl) timeSinceStart=0
+    }
+    if (feedingStatus || reduced.matches) {
+      wakeStatus.textContent=feedingStatus?.textContent ?? selected.id+(started ? ' が反応しました' : ' は活動中です')
       window.clearTimeout(clearStatus)
       clearStatus=window.setTimeout(()=>{wakeStatus.textContent=''},3000)
     }

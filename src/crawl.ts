@@ -15,6 +15,7 @@ export function residentCrawlScale(count:number) {
 }
 
 type Crawler=ReturnType<typeof createCrawl>
+type CrawlAction='crawl'|'pause'|'stretch'|'swim'
 
 export function spaceCrawlers(crawlers:Crawler[],anchor:Crawler,canPlace?:(point:T.Vector3,resident:T.Group)=>boolean) {
   const origin=anchor.progress
@@ -98,55 +99,87 @@ export function createCrawl(slug: T.Group, aquarium: ReturnType<typeof createAqu
   slug.scale.setScalar(scale)
   slug.rotation.order = 'YXZ'
 
-  let swimming = false
+  let action:CrawlAction='crawl'
+  const responses:CrawlAction[]=canSwim ? ['crawl','pause','stretch','swim'] : ['crawl','pause','stretch']
+  let remainingResponses:CrawlAction[]=[]
+  let lastResponse:CrawlAction|undefined
+  let responding=false
   let nextSwim = canSwim
+  let swimRoom=0
   let entryEffort = 0
   function activityAt(time: number) {
     if (!moving) return 0
-    const start = T.MathUtils.lerp(entryEffort,1,T.MathUtils.smoothstep(time,0,transition))
+    const start = T.MathUtils.lerp(entryEffort,action==='stretch' ? .8 : 1,T.MathUtils.smoothstep(time,0,transition))
     return start*T.MathUtils.smoothstep(duration-time,0,transition)
   }
   function strokeAmount() {
-    return swimming && moving ? T.MathUtils.smoothstep(Math.min(boutTime,duration-boutTime),0,1.7) : 0
+    return action==='swim' && moving ? T.MathUtils.smoothstep(Math.min(boutTime,duration-boutTime),0,1.7) : 0
   }
   function swimAmount() {
-    if (!swimming || !moving) return 0
+    if (action!=='swim' || !moving) return 0
     // Let the mantle start a stroke against the ground before the foot releases.
-    return T.MathUtils.smootherstep(boutTime,1.2,6.2)*T.MathUtils.smootherstep(duration-boutTime,0,4.8)
+    const glide=1-.18*T.MathUtils.smoothstep(Math.sin(boutTime*.8),0,1)
+    return swimRoom*glide*T.MathUtils.smootherstep(boutTime,1.2,6.2)*T.MathUtils.smootherstep(duration-boutTime,0,4.8)
   }
-  function startBout(swim:boolean, effort:number) {
+  function strideAt(time:number) {
+    if (action==='stretch') return entryEffort>0 ? 1-T.MathUtils.smoothstep(time,0,transition) : 0
+    if (action==='pause') return T.MathUtils.smoothstep(Math.abs(time-duration/2),1,3)
+    return 1
+  }
+  function startBout(next:CrawlAction, effort:number) {
     entryEffort = effort
-    swimming = swim
-    nextSwim = canSwim && !swimming
+    action = next
+    nextSwim = canSwim && action!=='swim'
+    responding=false
     moving = true
     boutTime = 0
-    duration = T.MathUtils.randFloat(12, 28)
+    duration = action==='stretch' ? T.MathUtils.randFloat(4,7) : T.MathUtils.randFloat(12,28)
   }
-  function wake(requestSwim = false) {
-    if (moving && !(requestSwim && canSwim && !swimming)) return false
-    startBout(canSwim && (requestSwim || nextSwim),activityAt(boutTime))
+  const candidate=new T.Vector3()
+  function forwardRoom(leaderProgress:number|undefined,count:number) {
+    if (leaderProgress===undefined) return Infinity
+    const gap=T.MathUtils.euclideanModulo(leaderProgress-distance/length,1)*length
+    const stop=Math.min(3.48*slug.scale.x,minimumCrawlGap(count)*length)
+    return Math.max(0,gap-stop)
+  }
+  function wake(leaderProgress?:number,count=1,canMove?:(from:T.Vector3,to:T.Vector3)=>boolean) {
+    const blocked=forwardRoom(leaderProgress,count)<.015 ||
+      (canMove && !canMove(slug.position,path.getPointAt((distance/length+.001)%1,candidate)))
+    if (moving && (action==='swim' || (responding && (!blocked || action==='stretch')))) return false
+    if (blocked) {
+      startBout('stretch',0)
+      responding=true
+      return true
+    }
+    if (!remainingResponses.length) remainingResponses=responses.slice()
+    const choices=remainingResponses.filter(response=>response!==lastResponse)
+    const next=choices[T.MathUtils.randInt(0,choices.length-1)]
+    remainingResponses.splice(remainingResponses.indexOf(next),1)
+    lastResponse=next
+    startBout(next,activityAt(boutTime))
+    responding=true
     return true
   }
 
-  const candidate=new T.Vector3()
   let passage=1
   function passageEffort() {
     return T.MathUtils.smoothstep(passage,0,1)
   }
   function advance(seconds: number, leaderProgress?: number, canStart = () => true, crawlerCount = 1,
     canMove?:(from:T.Vector3,to:T.Vector3)=>boolean) {
-    const gap = leaderProgress === undefined ? length : ((leaderProgress-distance/length+1)%1)*length
     // Leave enough room for a full tank to keep circulating at its average spacing.
     const spacing = length / Math.max(1,crawlerCount)
     const stop = Math.min(3.48*slug.scale.x,minimumCrawlGap(crawlerCount)*length)
-    const pace = T.MathUtils.smoothstep(gap,stop,Math.min(4.14*slug.scale.x,.99*spacing))
-    let roomToMove = leaderProgress===undefined ? Infinity : Math.max(0,gap-stop)
+    let roomToMove=forwardRoom(leaderProgress,crawlerCount)
+    const pace=T.MathUtils.smoothstep(roomToMove,0,Math.min(4.14*slug.scale.x,.99*spacing)-stop)
     let remaining = seconds
     while (remaining > 0) {
       const step = Math.min(remaining, duration-boutTime)
+      // Settle gradually behind a resting neighbour, then lift again as the gap opens.
+      swimRoom+=T.MathUtils.clamp(pace-swimRoom,-step*.32,step*.32)
       const effort = activityAt(boutTime + step/2)
       const pulse = Math.sin((elapsed + step/2) * .8)
-      let travel=Math.min(roomToMove,step * pace * effort * (crawlSpeed + .01 * pulse + .15 * swimAmount()))
+      let travel=Math.min(roomToMove,step * pace * effort * strideAt(boutTime+step/2) * (crawlSpeed + .01 * pulse + .15 * swimAmount()))
       const blocked=travel>0 && canMove && !canMove(slug.position,path.getPointAt(((distance+travel)%length)/length,candidate))
       passage=T.MathUtils.clamp(passage+(blocked ? -step : step)/transition,0,1)
       travel*=blocked ? 0 : passageEffort()
@@ -160,7 +193,7 @@ export function createCrawl(slug: T.Group, aquarium: ReturnType<typeof createAqu
           moving = false
           duration = T.MathUtils.randFloat(6, 18)
         } else if (canStart()) {
-          wake()
+          startBout(nextSwim ? 'swim' : 'crawl',0)
         } else {
           duration = T.MathUtils.randFloat(2, 5)
         }
@@ -172,10 +205,11 @@ export function createCrawl(slug: T.Group, aquarium: ReturnType<typeof createAqu
     slug.position.y = 0
     path.getTangentAt(progress, tangent)
     slug.rotation.y = Math.atan2(-tangent.z, tangent.x)
-    return pace * activityAt(boutTime) * passageEffort()
+    // A planted animal can flex its body even when the animal ahead is resting.
+    return T.MathUtils.lerp(1,pace,strideAt(boutTime)) * activityAt(boutTime) * passageEffort()
   }
   return {slug, advance, wake, pointAt:(progress:number,out:T.Vector3)=>path.getPointAt(progress,out),
-    resumeCrawl(effort:number) { startBout(false,effort) },
+    resumeCrawl(effort:number) { startBout('crawl',effort) },
     setProgress(progress:number) { distance=progress*length },
     get swim() { return swimAmount()*passageEffort() }, get stroke() { return strokeAmount()*passageEffort() }, get progress() { return distance / length }}
 }
