@@ -3,7 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "scripts": { "dev": "vite", "build": "tsc --noEmit && vite build", "preview": "vite preview" },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "npm run test:unit && npm run test:browser",
+    "test:unit": "node --test --test-concurrency=1 tests/*.mjs",
+    "test:browser": "node --test --test-concurrency=1 tests/browser/*.mjs"
+  },
   "dependencies": { "three": "0.180.0" },
   "devDependencies": { "@types/three": "0.180.0", "playwright-core": "1.61.1", "typescript": "~5.9.3", "vite": "^7.2.0" }
 }

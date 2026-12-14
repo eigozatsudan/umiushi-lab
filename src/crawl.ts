@@ -101,6 +101,8 @@ export function createCrawl(slug: T.Group, aquarium: ReturnType<typeof createAqu
   ], true)
   const length = path.getLength()
   const tangent = new T.Vector3()
+  const ahead = new T.Vector3()
+  let bend=0
   let distance = start * length
   let elapsed = 0
   let moving = false
@@ -115,6 +117,12 @@ export function createCrawl(slug: T.Group, aquarium: ReturnType<typeof createAqu
   let remainingResponses:CrawlAction[]=[]
   let lastResponse:CrawlAction|undefined
   let responding=false
+  let wakeAge=Infinity, priorReflex=0
+  function reflex() {
+    const close=T.MathUtils.smoothstep(wakeAge,0,.32)
+    const release=T.MathUtils.smootherstep(wakeAge,.38,2.8)
+    return T.MathUtils.lerp(priorReflex,1,close)*(1-release)
+  }
   let nextSwim = canSwim
   let swimRoom=0
   let entryEffort = 0
@@ -137,6 +145,16 @@ export function createCrawl(slug: T.Group, aquarium: ReturnType<typeof createAqu
     if (action==='pause') return T.MathUtils.smoothstep(Math.abs(time-duration/2),1,3)
     return 1
   }
+  // A brief look ahead as the foot starts moving, or a longer search while
+  // planted. Leave time to lower the head before resuming a stride.
+  function probeAmount() {
+    if (!moving || action==='swim') return 0
+    const rise=T.MathUtils.smootherstep(boutTime,.25,1.65)
+    if (action==='stretch') return rise*T.MathUtils.smootherstep(duration-boutTime,0,1.65)
+    const start=.65*(1-entryEffort)*rise*(1-T.MathUtils.smootherstep(boutTime,1.65,3.8))
+    const pause=action==='pause' ? 1-T.MathUtils.smootherstep(Math.abs(boutTime-duration/2),.4,2.5) : 0
+    return Math.max(start,pause)
+  }
   function startBout(next:CrawlAction, effort:number) {
     entryEffort = effort
     action = next
@@ -157,6 +175,8 @@ export function createCrawl(slug: T.Group, aquarium: ReturnType<typeof createAqu
     const blocked=forwardRoom(leaderProgress,count)<.015 ||
       (canMove && !canMove(slug.position,path.getPointAt((distance/length+.001)%1,candidate)))
     if (moving && (action==='swim' || (responding && (!blocked || action==='stretch')))) return false
+    priorReflex=reflex()
+    wakeAge=0
     if (blocked) {
       startBout('stretch',0)
       responding=true
@@ -177,13 +197,15 @@ export function createCrawl(slug: T.Group, aquarium: ReturnType<typeof createAqu
     return T.MathUtils.smoothstep(passage,0,1)
   }
   function advance(seconds: number, leaderProgress?: number, canStart = () => true, crawlerCount = 1,
-    canMove?:(from:T.Vector3,to:T.Vector3)=>boolean) {
+    canMove?:(from:T.Vector3,to:T.Vector3)=>boolean, holdPatrol=false) {
+    // A feeding detour reserves the patrol slot but must not freeze a wake reflex.
+    wakeAge+=seconds
     // Leave enough room for a full tank to keep circulating at its average spacing.
     const spacing = length / Math.max(1,crawlerCount)
     const stop = Math.min(3.48*slug.scale.x,minimumCrawlGap(crawlerCount)*length)
     let roomToMove=forwardRoom(leaderProgress,crawlerCount)
     const pace=T.MathUtils.smoothstep(roomToMove,0,Math.min(4.14*slug.scale.x,.99*spacing)-stop)
-    let remaining = seconds
+    let remaining = holdPatrol ? 0 : seconds
     while (remaining > 0) {
       const step = Math.min(remaining, duration-boutTime)
       // Settle gradually behind a resting neighbour, then lift again as the gap opens.
@@ -216,11 +238,17 @@ export function createCrawl(slug: T.Group, aquarium: ReturnType<typeof createAqu
     slug.position.y = 0
     path.getTangentAt(progress, tangent)
     slug.rotation.y = Math.atan2(-tangent.z, tangent.x)
+    // The nose follows the bend about half a body length ahead of the foot.
+    path.getPointAt((progress+1.3*slug.scale.x/length)%1,ahead).sub(slug.position)
+    const lateral=ahead.x*tangent.z-ahead.z*tangent.x
+    bend=T.MathUtils.clamp(lateral/(.28*slug.scale.x),-1,1)
     // A planted animal can flex its body even when the animal ahead is resting.
     return T.MathUtils.lerp(1,pace,strideAt(boutTime)) * activityAt(boutTime) * passageEffort()
   }
   return {slug, advance, wake, pathLength:length, pointAt:(progress:number,out:T.Vector3)=>path.getPointAt(progress,out),
     resumeCrawl(effort:number) { startBout('crawl',effort) },
     setProgress(progress:number) { distance=progress*length },
+    get bend() { return bend }, get reflex() { return reflex() }, get probe() { return probeAmount() },
+    get stride() { return strideAt(boutTime) },
     get swim() { return swimAmount()*passageEffort() }, get stroke() { return strokeAmount()*passageEffort() }, get progress() { return distance / length }}
 }

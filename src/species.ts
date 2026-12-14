@@ -1,4 +1,9 @@
 export const populationLimit=12
+export const blueBiteReach=.32
+
+export function validResidentNumber(value:unknown,reserve=0):value is number {
+  return typeof value==='number' && Number.isSafeInteger(value) && value>0 && value<Number.MAX_SAFE_INTEGER-reserve
+}
 
 export const species = {
   blue: {

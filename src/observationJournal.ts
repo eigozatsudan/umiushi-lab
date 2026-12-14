@@ -1,3 +1,5 @@
+import {populationLimit,validResidentNumber} from './species'
+
 type Observation = {
   view?:'specimen'|'waterline'|'overview'
   specimen:string
@@ -52,8 +54,11 @@ export async function highestObservedNumber() {
     request.onsuccess=()=>{
       const cursor=request.result
       if (!cursor) return
-      const match=/^#(\d+)\s/.exec(cursor.value?.specimen ?? '')
-      if (match && Number.isSafeInteger(Number(match[1]))) highest=Math.max(highest,Number(match[1]))
+      const specimen=cursor.value?.specimen
+      if (typeof specimen==='string') {
+        const number=Number(/^#(\d+)\s/.exec(specimen)?.[1])
+        if (validResidentNumber(number,populationLimit)) highest=Math.max(highest,number)
+      }
       cursor.continue()
     }
     return request
@@ -64,7 +69,7 @@ export async function highestObservedNumber() {
 type PagePosition = { time:IDBValidKey, id:IDBValidKey }
 
 async function readPage(before:PagePosition|undefined,onBlocked:()=>void) {
-  const records:{id:number,card:Observation}[]=[]
+  const records:{id:IDBValidKey,card:Observation}[]=[]
   let next:PagePosition|undefined, hasMore=false, skipped=0, seen=0
   await useCards('readonly',cards=>{
     const index=cards.index('time')
@@ -85,7 +90,7 @@ async function readPage(before:PagePosition|undefined,onBlocked:()=>void) {
       if (seen===24) { hasMore=true; return }
       seen++
       next={time:cursor.key,id:cursor.primaryKey}
-      if (isReadableCard(cursor.value)) records.push({id:Number(cursor.primaryKey),card:cursor.value})
+      if (isReadableCard(cursor.value)) records.push({id:cursor.primaryKey,card:cursor.value})
       else skipped++
       cursor.continue()
     }
@@ -140,10 +145,68 @@ export function setupObservationJournal(canvas:HTMLCanvasElement, capture?:Captu
   }
   const formatter = new Intl.DateTimeFormat('ja-JP',{dateStyle:'medium',timeStyle:'medium'})
 
-  const displayed=new Set<number>()
-  let temporaryCount=0
-  function display(card:Observation, id?:number) {
-    if (id!==undefined && displayed.has(id)) return
+  // Preserve key types. Structured keys are cloned on each read, so object
+  // identity alone cannot detect a duplicate after a retry.
+  const displayed=new Set<number|string>()
+  const structured:IDBValidKey[]=[]
+  function markDisplayed(id:IDBValidKey) {
+    if (typeof id==='number' || typeof id==='string') {
+      if (displayed.has(id)) return false
+      displayed.add(id)
+    } else {
+      if (structured.some(key=>indexedDB.cmp(key,id)===0)) return false
+      structured.push(id)
+    }
+    return true
+  }
+  let temporaryCount=0, importedCount=0
+  function recordLabel(id:IDBValidKey) {
+    return typeof id==='number' ? '記録'+id : '記録（旧形式）'+(++importedCount)
+  }
+  async function saveCard(card:Observation) {
+    const id=await useCards('readwrite',cards=>cards.add(card),true,showMigrationWait)
+    if (migrationBlocked) {
+      migrationBlocked=false
+      historyStatus.textContent=''
+    }
+    return id
+  }
+
+  function offerRetry(card:Observation,figure:HTMLElement,caption:HTMLElement,enlarge:HTMLButtonElement,label:string) {
+    const notice=document.createElement('span')
+    notice.className='unsaved'
+    notice.setAttribute('role','status')
+    notice.textContent='未保存です。ページを閉じると写真が消えます。'
+    const retry=document.createElement('button')
+    retry.type='button'
+    retry.textContent='再保存'
+    retry.onclick=async ()=>{
+      retry.disabled=true
+      notice.textContent='保存中…'
+      try {
+        const id=await saveCard(card)
+        if (!markDisplayed(id)) {
+          // A concurrent history read can already have displayed the saved copy.
+          URL.revokeObjectURL(enlarge.querySelector('img')!.src)
+          figure.remove()
+        } else {
+          enlarge.setAttribute('aria-label',label+recordLabel(id))
+          retry.remove()
+          notice.remove()
+          enlarge.focus({preventScroll:true})
+        }
+        if (button.textContent==='一時表示のみ') button.textContent=captureLabel
+        status.textContent='観察カードをこの端末に保存しました。'
+      } catch {
+        notice.textContent='未保存です。再保存できませんでした。ページを閉じると写真が消えます。'
+        retry.disabled=false
+      }
+    }
+    caption.append(notice,retry)
+  }
+
+  function display(card:Observation, id?:IDBValidKey) {
+    if (id!==undefined && !markDisplayed(id)) return
     // Older cards recorded the selection but not what the camera was showing.
     const title = card.view==='specimen' ? card.specimen : card.view==='waterline' ? '水面の観察' : '水槽の観察'
     const figure = document.createElement('figure')
@@ -173,8 +236,10 @@ export function setupObservationJournal(canvas:HTMLCanvasElement, capture?:Captu
     caption.append(details)
     const description=[details.textContent,selectionLabel].filter(Boolean).join('、')
     // Several photos of the same view can share a timestamp, especially in imported cards.
-    const recordLabel=id===undefined ? '一時記録'+(++temporaryCount) : '記録'+id
-    enlarge.setAttribute('aria-label',title+'の写真を拡大、'+description+'、'+recordLabel)
+    const record=id===undefined ? '一時記録'+(++temporaryCount) : recordLabel(id)
+    const label=title+'の写真を拡大、'+description+'、'
+    enlarge.setAttribute('aria-label',label+record)
+    if (id===undefined) offerRetry(card,figure,caption,enlarge,label)
     enlarge.onclick=()=>{
       preview.classList.remove('original-size')
       photoScale.setAttribute('aria-pressed','false')
@@ -203,7 +268,6 @@ export function setupObservationJournal(canvas:HTMLCanvasElement, capture?:Captu
       while (next && Number(next.getAttribute('data-time'))>card.time) next = next.nextElementSibling
       gallery.insertBefore(figure,next)
     }
-    if (id!==undefined) displayed.add(id)
   }
 
   let before:PagePosition|undefined, skipped=0
@@ -253,13 +317,9 @@ export function setupObservationJournal(canvas:HTMLCanvasElement, capture?:Captu
       // Each encoded snapshot can wait for storage independently of the next capture.
       encodedNumber=number
       if (migrationBlocked) showMigrationWait()
-      let id:number|undefined
+      let id:IDBValidKey|undefined
       try {
-        id=Number(await useCards('readwrite',cards=>cards.add(card),true,showMigrationWait))
-        if (migrationBlocked) {
-          migrationBlocked=false
-          historyStatus.textContent=''
-        }
+        id=await saveCard(card)
         if (number===captureNumber) {
           status.textContent = '観察カードをこの端末に保存しました。'
           button.textContent = '✓ 保存しました'

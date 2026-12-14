@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {Group, Raycaster, Vector3} from 'three'
-import {createSpongeMeal,createSurfaceMeal} from '../src/feeding.ts'
+import {createSpongeMeal,createSurfaceMeal,spongeSpot} from '../src/feeding.ts'
 import {createAquarium} from '../src/aquarium.ts'
 import {createSeaSlug} from '../src/seaSlug.ts'
 import {createGroundHeight} from '../src/ground.ts'
@@ -31,6 +31,57 @@ const tank=new Group()
       }
     }
   }
+  meal.dispose()
+}
+// The patrol crosses the centre of the rock. Both passing animals and the
+// eater turning away from its patrol slot must stay above the sponge.
+for (const eating of [false,true]) {
+  const eater=new Group(), blocker=new Group()
+  const model=eating ? createSeaSlug(0,'blue') : createSeaSlug(1,'anna'), {slug}=model
+  const patrol=createCrawl(slug,aquarium,eating ? .01 : .95,60,false,.45)
+  patrol.advance(0)
+  const home=slug.position.clone(), heading=slug.rotation.y
+  createCrawl(eater,aquarium,.4,60,false,.45).advance(0)
+  blocker.position.copy(eater.position)
+  const target=aquarium.centerRock.position
+  const meal=eating ? createSpongeMeal(slug,target,ground,[slug],aquarium.seaweed.canopies)
+    : createSpongeMeal(eater,target,ground,[eater,blocker,slug])
+  assert.equal(meal.waiting,!eating)
+  const from=target.clone().add(new Vector3(-2,0,0))
+  assert(!meal.canPass(from,target,slug))
+  assert(meal.canPass(target.clone().lerp(from,.2),from,slug))
+  const body=slug.children[0], vertex=new Vector3()
+  const rims=meal.food.children.map(lobe=>{
+    const positions=lobe.geometry.attributes.position
+    let top=-Infinity
+    for (let i=0;i<positions.count;i++) top=Math.max(top,lobe.position.y+positions.getY(i)*lobe.scale.x)
+    return {center:lobe.position,radius:.12*lobe.scale.x,top}
+  })
+  let supported=0
+  for (let i=0;i<=50;i++) {
+    const previous=slug.position.clone()
+    if (eating) {
+      meal.advance(.1,home,heading)
+      assert(!meal.onPatrol)
+    } else {
+      patrol.setProgress((.95+i*.002)%1)
+      patrol.advance(0)
+    }
+    const surface=meal.patrolGround(slug)
+    if (i && !eating) assert(meal.canPass(previous,slug.position,slug,surface))
+    model.poseBody(i*.2,.8)
+    model.settleOnGround(surface)
+    slug.updateMatrixWorld()
+    for (let j=0;j<body.geometry.attributes.position.count;j+=3) {
+      body.getVertexPosition(j,vertex).applyMatrix4(body.matrixWorld)
+      for (const {center,radius,top} of rims) {
+        if (Math.hypot(vertex.x-center.x,vertex.z-center.z)>radius) continue
+        assert(vertex.y>=top,'Body entered a sponge lobe')
+        supported++
+      }
+    }
+  }
+  assert(supported>0)
   meal.dispose()
 }
 function feedOnRock(start,point,occupied,{editRoster=false,growAtBend=false,crowdOnReturn=false}={}) {
@@ -67,7 +118,7 @@ function feedOnRock(start,point,occupied,{editRoster=false,growAtBend=false,crow
       const slot=Math.min(oldSlot+.0002,occupied[0]+.15)%1
       patrol.setProgress(slot)
       patrol.advance(0)
-      if (!meal.canPass(previous,neighbours[0].position,neighbours[0])) {
+      if (!meal.canPass(previous,neighbours[0].position,neighbours[0],meal.patrolGround(neighbours[0]))) {
         patrol.setProgress(oldSlot)
         patrol.advance(0)
       }
@@ -133,7 +184,7 @@ function feedOnRock(start,point,occupied,{editRoster=false,growAtBend=false,crow
     }
     phase+=.05*(.28+.52*effort)
     model.poseBody(phase,.08+.92*effort,0,0,meal.steering)
-    model.settleOnGround(ground)
+    model.settleOnGround(meal.patrolGround(slug))
     model.poseBite()
     const lobe=meal.food.children.find(l=>l.visible), size=lobe?.scale.x
     let touched=false
@@ -173,6 +224,14 @@ feedOnRock(.5,new Vector3(3.6,0,-1.2),[],{editRoster:true})
 feedOnRock(.36,aquarium.centerRock.position,[],{growAtBend:true})
 feedOnRock(.15,aquarium.rightRock.position,[],{crowdOnReturn:true})
 feedOnRock(5/6,aquarium.centerRock.position,Array.from({length:7},(_,i)=>(5/6+(i+1)/8)%1))
+
+// A tap at the outer lip of the right rock used to repeat the first bite forever.
+const edge=new Vector3(3.1355633247673236,.07504478127685048,-2.078339988409272)
+const spot=spongeSpot(edge,aquarium.rightRock.position,ground,.45)
+assert.equal(ground.contactAt(spot.x,spot.z).mesh,aquarium.rightRock)
+feedOnRock(.5,spot,[])
+const flat=new Vector3(.1,0,.2)
+assert(spongeSpot(flat,new Vector3(),()=>0,.45).equals(flat))
 
 // A new resident's patrol slot would run through a blue slug feeding on the right rock.
 {
@@ -335,6 +394,9 @@ feedOnRock(5/6,aquarium.centerRock.position,Array.from({length:7},(_,i)=>(5/6+(i
     if (meal.stage==='retrying') retreated=true
   }
   assert(retreated && meal.waiting)
+  assert.equal(meal.stage,'unreachable')
+  for (let i=0;i<100;i++) meal.advance(.1,home,0)
+  assert(meal.waiting,'An unreachable bite must not restart after the two-second retry delay')
   assert(slug.position.distanceTo(home)<.01)
   assert(meal.food.children.every(lobe=>lobe.visible))
   meal.dispose()

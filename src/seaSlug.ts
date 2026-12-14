@@ -1,9 +1,9 @@
 import * as T from 'three'
 import {appendLeafVertex, createLeafRhinophore} from './leafSlug.ts'
-import {mantleRoughness, skinGrain} from './mantleSkin.ts'
-import {createMantleTexture, createRhinophore, createTentacle, createGillPlume, createCerataFan} from './slugDetails.ts'
+import {createMantleSkin, mantleRoughness, skinGrain} from './mantleSkin.ts'
+import {createRhinophore, createTentacle, createGillPlume, createCerataFan, createOralLobe} from './slugDetails.ts'
 
-import type {Species} from './species.ts'
+import {blueBiteReach, type Species} from './species.ts'
 
 // Keep the model root separate from its local deformation for future GLB models.
 export function createSeaSlug(variant = 0, species: Species = 'blue') {
@@ -15,10 +15,14 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
   const surface=species==='dragon'
   const cerata=surface || species==='exoptata'
   const leaf=species==='leaf'
+  const skirt=!leaf && !cerata
   const rings = dancer ? 84 : 40, slices = dancer ? 56 : 40
   for (let i = 0; i <= rings; i++) {
-    const u = i / rings
-    const width = Math.pow(Math.sin(Math.PI * u), dancer ? .42 : .57) * (.48 + .22 * u)
+    // Pack the last two rings closer to the mouth to round off the nose.
+    const section=i/rings
+    const u=skirt && !dancer && section>.925 ? 1-.075*((1-section)/.075)**1.7 : section
+    const head=cerata || dancer ? 0 : T.MathUtils.smoothstep(u,.71,1)
+    const width = Math.pow(Math.sin(Math.PI * u), dancer ? .42 : .57-.19*head) * (.48 + .22 * u)
     const bend = .18 * Math.sin(5*u)
     for (let j = 0; j <= slices; j++) {
       const a = j / slices * Math.PI * 2, s = Math.sin(a), c = Math.cos(a)
@@ -33,12 +37,18 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
           : .13*Math.cos(29*u+2*s)
         const ripple = fold*width*s*s
         const mantle = T.MathUtils.smoothstep(u,.08,.21)
-        const rim = Math.pow(Math.abs(s),dancer ? 3 : 6)*mantle
+        const front=T.MathUtils.smoothstep(u,.91,1)
+        const rim = Math.pow(Math.abs(s),dancer ? 3 : 6)*mantle*(1-front)
         const breadth = dancer ? 1.44 : species==='verconis' ? .72 : .98
         const foot = T.MathUtils.smoothstep(-c,.08,.64)
-        const radius = width*breadth*(.39+.61*mantle)*(1-.38*foot)
-        const y = .09 + width*(.25+.52*c)*(.55+.45*mantle) + rim*(ripple+.038)
-        const curl = dancer ? .12*rim*Math.sin(22*u+1.6*s)*width : 0
+        // A narrow waist under the overhanging mantle separates its rolled
+        // edge from the paler, spreading sides of the foot.
+        const waist=dancer ? 0 : Math.sin(Math.PI*foot)*(.12+.04*Math.sin(23*u+s))*(1-head)
+        const lip=dancer ? 0 : rim**2*(.036+.015*Math.sin(41*u+2*s))*(1-head)
+        const radius = width*breadth*(.39+.61*mantle)*(1-.38*foot-waist)
+        const y = .09 + width*(.25+.52*c)*(.55+.45*mantle)*(1-.24*head) + rim*(ripple+.038)+lip
+        // Sweep the sides back enough to keep the nose inside a tight turn.
+        const curl = dancer ? .12*rim*Math.sin(22*u+1.6*s)*width : -.22*head*(1+.24*front)*width*s*s
         pos.push((u-.5)*2.6+curl,y,bend+radius*s*(1+rim*(.14+ripple)))
       }
       uvs.push(u,j/slices)
@@ -76,71 +86,114 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
   geometry.morphAttributes.position = []
   geometry.morphAttributes.normal = []
   const offset = new T.Vector3()
-  function bodyOffset(x: number, phase: number, result: T.Vector3) {
-    const wave = phase + 2.7*x
-    return result.set(.045*Math.sin(wave), .016*Math.cos(wave), .13*Math.sin(phase + 1.8*x))
-  }
-  function headBend(x:number) {
-    return -.22*T.MathUtils.smoothstep(x,-.25,1.3)
-  }
-  const poses=species==='blue' ? [0, Math.PI/2, null] : [0, Math.PI/2]
-  for (const phase of poses) {
+  const rimLift=dancer ? .15 : .092
+  function addPose(phase:number|'head'|'tail',mode:'crawl'|'swim'|'rim'='crawl') {
     const pose = position.clone()
     for (let i = 0; i < pose.count; i++) {
       const x = position.getX(i)
-      const side = Math.sin(2*Math.PI*(i % (slices+1))/slices)
+      const angle=2*Math.PI*(i % (slices+1))/slices
+      const side = Math.sin(angle)
       const width = Math.sin(Math.PI*Math.floor(i/(slices+1))/rings)
-      if (phase===null) {
-        pose.setZ(i,position.getZ(i)+headBend(x))
+      if (typeof phase==='string') {
+        const bend=phase==='head' ? -.22*T.MathUtils.smoothstep(x,-.25,1.3)
+          : surface ? .32*T.MathUtils.smoothstep(-x,.32,1.3)
+          : -.18*T.MathUtils.smoothstep(-x,.08,1.3)
+        pose.setZ(i,position.getZ(i)+bend)
         continue
       }
-      bodyOffset(x, phase, offset)
-      const flutter = (dancer ? .38 : .08)*width*side**4*Math.sin(phase + 4*x + side)
-      pose.setXYZ(i, x + offset.x, position.getY(i) + offset.y + flutter, position.getZ(i) + offset.z)
+      if (mode==='rim') {
+        // Confine the wave to the free edge between the dorsal attachments
+        // and oral lobes. Positive lifts keep the fitted underside unchanged.
+        const edge=T.MathUtils.smoothstep(Math.abs(side),.74,.99)*T.MathUtils.smoothstep(Math.cos(angle),-.23,.04)
+        const crest=.5+.5*Math.cos(phase+4.6*x+1.14*side+.42*Math.sin(8*x+side))
+        pose.setY(i,position.getY(i)+rimLift*width*edge*crest**2)
+        continue
+      }
+      if (mode==='swim') {
+        // The two wings paddle together. The crest travels from head to tail,
+        // with the thinnest lip curling a little behind the rest of the wing.
+        const edge=width*side**4
+        const beat=phase+3.35*x+.28*side-.65*side**2
+        pose.setY(i,position.getY(i)+.42*edge*Math.sin(beat))
+        pose.setZ(i,position.getZ(i)+.095*side*edge*Math.cos(beat))
+        continue
+      }
+      // A shortening section broadens as the muscular wave travels towards the tail.
+      const wave=phase+2.7*x
+      // The sole shortens in sections. Its sides bulge where the foot
+      // contracts, while the mantle above travels a much shorter distance.
+      const sole=surface ? 0 : width*T.MathUtils.smoothstep(-Math.cos(angle),.26,.85)
+      const swell=surface ? 0 : -(.045*width+.056*sole)*side*Math.cos(wave)
+      const flutter = (dancer ? .11 : .08)*width*side**4*Math.sin(phase + 4*x + side)
+      // Roll the leaf folds towards the dorsal groove in a staggered wave.
+      const roll=leaf ? width*side**6*(1-T.MathUtils.smoothstep(x,.25,.76))*Math.sin(phase+3*x+.7*side) : 0
+      const sweep=(surface ? .13 : .095+.045*x*x)*Math.sin(phase+1.8*x)
+      pose.setXYZ(i,x+(.045+.085*sole)*Math.sin(wave),position.getY(i)+.016*Math.cos(wave)+flutter+.09*roll,
+        position.getZ(i)+sweep+swell-.145*side*roll)
     }
-    const surface = new T.BufferGeometry()
-    surface.setIndex(geometry.index)
-    surface.setAttribute('position', pose)
-    const bentNormal = mantleNormals(surface)
+    const bent = new T.BufferGeometry()
+    bent.setIndex(geometry.index)
+    bent.setAttribute('position', pose)
+    const bentNormal = mantleNormals(bent)
     for (let i = 0; i < pose.count; i++) {
       pose.setXYZ(i, pose.getX(i)-position.getX(i), pose.getY(i)-position.getY(i), pose.getZ(i)-position.getZ(i))
       bentNormal.setXYZ(i, bentNormal.getX(i)-normal.getX(i), bentNormal.getY(i)-normal.getY(i), bentNormal.getZ(i)-normal.getZ(i))
     }
-    geometry.morphAttributes.position.push(pose)
-    geometry.morphAttributes.normal.push(bentNormal)
+    geometry.morphAttributes.position!.push(pose)
+    geometry.morphAttributes.normal!.push(bentNormal)
   }
+  addPose(0)
+  addPose(Math.PI/2)
+  addPose('tail')
+  if (!surface) addPose('head')
+  if (dancer) {
+    addPose(0,'swim')
+    addPose(Math.PI/2,'swim')
+  }
+  const rimStart=geometry.morphAttributes.position.length
+  const rimPhases=[0,2*Math.PI/3,4*Math.PI/3]
+  if (skirt) for (const phase of rimPhases) addPose(phase,'rim')
   const body = new T.Mesh(geometry, new T.MeshStandardMaterial({
-    map:createMantleTexture(variant,species), bumpMap:skinGrain, bumpScale:.0045,
+    ...createMantleSkin(variant,species), bumpScale:skirt ? .009 : .0045,
     roughnessMap:mantleRoughness, side:T.DoubleSide,
   }))
   slug.add(body)
   const appendages: T.Group[] = []
-  const supports = new Map<T.Group,{ring:number, anchorZ:number, points:T.Vector3[]}>()
-  function supportAppendage(joint:T.Group, mesh:T.Mesh) {
+  type Contact={index:number,ring:number,weight:number}
+  const anchors:{rest:T.Vector3,offsets:T.Vector3[],triangle:Contact[]}[]=[]
+  const horns=new Map<T.Group,{side:number,mesh:T.Mesh}>()
+  const gills=new Map<T.Group,{angle:number,mesh:T.Mesh}>()
+  const feelers=new Map<T.Group,number>()
+  const supports = new Map<T.Group,{triangle:Contact[],points:T.Vector3[],retractable:boolean}>()
+  function supportAppendage(joint:T.Group, mesh:T.Mesh,retractable=false) {
     const vertices = mesh.geometry.getAttribute('position')
     const points = Array.from({length:vertices.count}, (_,i) =>
       new T.Vector3().fromBufferAttribute(vertices,i).applyQuaternion(mesh.quaternion))
-    supports.set(joint,{ring:(joint.position.x/2.6+.5)*rings,anchorZ:joint.position.z,points})
+    supports.set(joint,{triangle:anchors[appendages.indexOf(joint)].triangle,points,retractable})
   }
   const fans = new Map<T.Group, {side: number, mesh: T.Mesh}>()
-  function mount(x:number, y:number, z:number) {
-    const joint = new T.Group()
-    joint.position.set(x,y,z)
-    slug.add(joint)
-    appendages.push(joint)
-    return joint
-  }
-  // Attach to the actual mantle profile, including its sideways bend and taper.
+  // Sample the same triangle in every morph so the roots follow the moving skin.
   function mountOnBody(u: number, v: number, inset: number) {
     const row = u*rings, column = T.MathUtils.euclideanModulo(v,1)*slices
     const r = Math.floor(row), c = Math.floor(column)
-    function section(ring: number) {
-      const k = ring*(slices+1)+c
-      return new T.Vector3().fromBufferAttribute(position,k)
-        .lerp(new T.Vector3().fromBufferAttribute(position,k+1),column-c)
+    const k=r*(slices+1)+c, du=row-r, dv=column-c
+    const triangle=(du+dv<=1
+      ? [[k,1-du-dv],[k+slices+1,du],[k+1,dv]]
+      : [[k+slices+2,du+dv-1],[k+slices+1,1-dv],[k+1,1-du]])
+      .map(([index,weight])=>({index,ring:Math.floor(index/(slices+1)),weight}))
+    function sample(attribute:T.BufferAttribute|T.InterleavedBufferAttribute) {
+      const point=new T.Vector3()
+      for (const {index,weight} of triangle) point.addScaledVector(offset.fromBufferAttribute(attribute,index),weight)
+      return point
     }
-    const p = section(r).lerp(section(r+1),row-r)
-    return mount(p.x,p.y-inset,p.z)
+    const rest=sample(position)
+    rest.y-=inset
+    anchors.push({rest,offsets:geometry.morphAttributes.position!.map(sample),triangle})
+    const joint=new T.Group()
+    joint.position.copy(rest)
+    slug.add(joint)
+    appendages.push(joint)
+    return joint
   }
   const horn = leaf ? createLeafRhinophore() : createRhinophore(species)
   const skin = new T.MeshStandardMaterial({vertexColors:true,roughness:.48,side:T.DoubleSide})
@@ -152,12 +205,14 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
     mesh.rotation.z = leaf ? -.7 : -.12
     const hornJoint = mountOnBody(.85,side*.105,leaf ? .065 : .035)
     hornJoint.add(mesh)
+    horns.set(hornJoint,{side,mesh})
     if (leaf) supportAppendage(hornJoint,mesh)
     if (oral) {
       const feeler = new T.Mesh(oral,skin)
       feeler.rotation.set(side*.65,0,-.98)
       const joint = mountOnBody(.945,side*.17,.014)
       joint.add(feeler)
+      feelers.set(joint,side)
       if (!surface) supportAppendage(joint,feeler)
     }
   }
@@ -183,31 +238,104 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
       const u = .5+((species==='verconis' ? -.20 : -.54)+radius*Math.cos(a))/2.6
       const joint = mountOnBody(u,(dancer ? .047 : .030)*Math.sin(a),.023)
       const gill=new T.Mesh(plume,gillSkin)
+      gill.rotation.order='YXZ'
       gill.rotation.y=-a
-      gill.rotation.z=.19*Math.sin(2*a+.7)
       gill.scale.setScalar(.86+.14*Math.sin(a+1)+.05*Math.cos(3*a))
       joint.add(gill)
+      gills.set(joint,{angle:a,mesh:gill})
+    }
+    for (const side of [-1,1]) {
+      const lobe=new T.Mesh(createOralLobe(species,side),skin)
+      const joint=mountOnBody(.924,side*.316,.009)
+      joint.add(lobe)
+      feelers.set(joint,side)
+      supportAppendage(joint,lobe,true)
     }
   }
-  const anchors = appendages.map(joint => joint.position.clone())
-  function poseBody(phase: number, strength = 1, crossflow = 0, grasp = 0, steering = 0) {
+  const rhythm=(variant%197)*2.39996
+  let movingSupports=false, probe=0
+  function poseBody(phase: number, strength = 1, crossflow = 0, grasp = 0, steering = 0, reflex=0,
+    motion?:{probe?:number,stroke?:number,tailTurn?:number}) {
     // Keep the planted foot still during rest. Gills can continue to breathe.
     const gait = surface ? strength : Math.max(0,(strength-.08)/.92)
     body.morphTargetInfluences![0] = gait*Math.cos(phase)
     body.morphTargetInfluences![1] = gait*Math.sin(phase)
-    if (species==='blue') body.morphTargetInfluences![2]=steering
+    body.morphTargetInfluences![2]=motion?.tailTurn ?? (surface ? crossflow : steering)
+    if (!surface) body.morphTargetInfluences![3]=steering
+    probe=motion?.probe ?? 0
+    const stroke=motion?.stroke ?? 0
+    if (dancer) {
+      body.morphTargetInfluences![4]=stroke*Math.cos(phase)
+      body.morphTargetInfluences![5]=stroke*Math.sin(phase)
+    }
+    const breath=3*phase+rhythm+.32*Math.sin(phase+rhythm)
+    if (skirt) {
+      // The three squared weights sum to one. Blend out the small ripples
+      // as a swimming stroke takes over, or the animal draws in on touch.
+      const lift=(1-.48*gait)*(1-stroke)*(1-.86*reflex)
+      for (let k=0;k<rimPhases.length;k++) {
+        const weight=1+Math.cos(breath-rimPhases[k])
+        body.morphTargetInfluences![rimStart+k]=lift*weight*weight/4.5
+      }
+    }
+    movingSupports=supports.size>0 && reflex>0
     appendages.forEach((joint, i) => {
-      const anchor = anchors[i]
-      joint.position.copy(anchor).addScaledVector(bodyOffset(anchor.x, phase, offset), gait)
-      if (steering) joint.position.z+=steering*headBend(anchor.x)
-      joint.rotation.x = (supports.has(joint) ? gait : strength)*.13*Math.sin(phase + 2*anchor.x + anchor.z)
+      const {rest:anchor,offsets}=anchors[i]
+      joint.position.copy(anchor)
+      for (let j=0;j<offsets.length;j++) joint.position.addScaledVector(offsets[j],body.morphTargetInfluences![j])
+      const swing=supports.has(joint) ? gait : strength
+      joint.rotation.x=swing*.13*Math.sin(phase+2*anchor.x+anchor.z)
+      const rhinophore=horns.get(joint)
+      if (rhinophore) {
+        const {side:horn,mesh}=rhinophore
+        const search=phase*2+rhythm+horn*1.2+.45*Math.sin(3*phase+horn)
+        const freedom=leaf ? Math.max(gait,reflex) : 1
+        joint.rotation.x+=freedom*(horn*.135*Math.sin(search)+.12*steering)
+        joint.rotation.z=freedom*(.11*Math.cos(search+horn)+.28*reflex)+.32*probe
+        if (!leaf) joint.scale.y=1-.46*reflex
+        if (skirt) {
+          // The club follows the base a little later. Reach farther on a
+          // head sweep and curl both tips backwards when startled.
+          const scan=horn*(.48+.32*probe)*Math.sin(search-.82)+.32*steering
+          const flex=T.MathUtils.clamp(scan,-1,1)*(1-reflex)
+          const weights=mesh.morphTargetInfluences!
+          weights[0]=Math.max(0,-flex)
+          weights[1]=Math.max(0,flex)
+          weights[2]=reflex
+        }
+      }
+      const feeler=feelers.get(joint)
+      if (feeler) {
+        joint.rotation.z=.32*probe
+        joint.rotation.x+=feeler*swing*.19*Math.cos(breath+feeler)
+        joint.rotation.y=swing*(.18*Math.sin(2*phase+feeler)+.22*steering)+feeler*.22*reflex
+      }
+      const gill=gills.get(joint)
+      if (gill) {
+        const {angle,mesh}=gill
+        const timing=breath+.55*Math.cos(angle)
+        const pulse=Math.sin(timing)
+        mesh.rotation.z=.12*Math.sin(2*angle+.7)+.19*pulse+.46*reflex
+        // Tips follow the base with a delay. The outside of a turn trails
+        // further back, and the whole plume draws in on a wake response.
+        const flex=.39+.29*Math.sin(timing-.85)+.12*steering*Math.sin(angle)
+        mesh.morphTargetInfluences![0]=T.MathUtils.lerp(flex,1,reflex)
+        joint.scale.setScalar((1-.06*pulse)*(1-.38*reflex))
+      }
+      if (cerata && !surface && !rhinophore && !feeler) {
+        joint.rotation.z=gait*.16*Math.sin(breath+3*anchor.x)+.24*reflex
+      }
       const fan = fans.get(joint)
       if (fan) {
         const {side,mesh} = fan
         const wave = 3*phase + 1.8*anchor.x + side*.28
-        mesh.morphTargetInfluences![0] = .5 + Math.min(.5,strength)*Math.sin(wave)
+        // Fold the upstream fan while the opposite fingers open in the current.
+        const curl=.5+Math.min(.5,strength)*Math.sin(wave)
+        const flow=side*crossflow*(1-grasp)
+        mesh.morphTargetInfluences![0]=T.MathUtils.lerp(curl,flow>0 ? 1 : 0,.58*Math.abs(flow))
         joint.rotation.y = .19*crossflow + side*strength*.52*Math.cos(wave)
         joint.rotation.x += side*strength*.22*Math.sin(wave)
+        joint.rotation.y+=side*.32*reflex*(1-grasp)
         if (anchor.x>0) {
           joint.rotation.y+=side*grasp*1.12
           joint.rotation.x-=side*grasp*.48
@@ -218,14 +346,17 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
   // Fit a lateral slope to each section while preserving its vertical thickness.
   const rest = position.clone()
   // Enclose both signs of the two blended morphs, including poses between targets.
-  const [poseA,poseB,turnPose] = geometry.morphAttributes.position!
+  const [poseA,poseB,tailPose,turnPose,strokeA,strokeB] = geometry.morphAttributes.position!
   let poseRadius = 0
   for (let i=0; i<rest.count; i++) {
     const x=Math.abs(rest.getX(i))+Math.hypot(poseA.getX(i),poseB.getX(i))
-    const y=Math.abs(rest.getY(i))+Math.hypot(poseA.getY(i),poseB.getY(i))
-    const z=Math.abs(rest.getZ(i))+Math.hypot(poseA.getZ(i),poseB.getZ(i))+Math.abs(turnPose?.getZ(i) ?? 0)
+    const y=Math.abs(rest.getY(i))+Math.hypot(poseA.getY(i),poseB.getY(i))+(dancer ? Math.hypot(strokeA.getY(i),strokeB.getY(i)) : 0)
+    const z=Math.abs(rest.getZ(i))+Math.hypot(poseA.getZ(i),poseB.getZ(i))
+      +Math.abs(turnPose?.getZ(i) ?? 0)+Math.abs(tailPose?.getZ(i) ?? 0)
+      +(dancer ? Math.hypot(strokeA.getZ(i),strokeB.getZ(i)) : 0)
     poseRadius=Math.max(poseRadius,Math.hypot(x,y,z))
   }
+  if (skirt) poseRadius+=rimLift
   geometry.boundingSphere = new T.Sphere(new T.Vector3(),poseRadius)
   const lifts = new Float32Array(rings+1)
   const slopes = new Float32Array(rings+1)
@@ -251,8 +382,9 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
   function settleOnGround(heightAt: (x:number,z:number)=>number, swim = 0, swimHeight?: number) {
     const scale = slug.scale.x
     const {x,z}=slug.position, heading=slug.rotation.y
-    const [weightA,weightB,steering=0] = body.morphTargetInfluences!
-    const resting=swim===0 && weightA===0 && weightB===0 && steering===0
+    const [weightA,weightB,tailTurn,steering=0,beatA=0,beatB=0] = body.morphTargetInfluences!
+    const beating=dancer && (beatA!==0 || beatB!==0)
+    const resting=!movingSupports && !beating && !probe && swim===0 && weightA===0 && weightB===0 && steering===0 && tailTurn===0
     if (resting && restingContact && restingContact.heightAt===heightAt && restingContact.x===x &&
         restingContact.z===z && restingContact.heading===heading && restingContact.scale===scale) {
       // Crawl and poseBody reset these heights each frame. Keep the new breathing rotations.
@@ -268,6 +400,8 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
     function groundAtVertex(i:number) {
       const x=rest.getX(i)+weightA*poseA.getX(i)+weightB*poseB.getX(i)
       const z=rest.getZ(i)+weightA*poseA.getZ(i)+weightB*poseB.getZ(i)+(steering ? steering*turnPose.getZ(i) : 0)
+        +(tailTurn ? tailTurn*tailPose.getZ(i) : 0)
+        +(beating ? beatA*strokeA.getZ(i)+beatB*strokeB.getZ(i) : 0)
       return heightAt(slug.position.x+scale*(cos*x+sin*z),slug.position.z+scale*(cos*z-sin*x))/scale
     }
     for (let ring=0; ring<=rings; ring++) {
@@ -285,12 +419,14 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
       for(let side=0;side<slices;side++) {
         const i=ring*(slices+1)+side
         const y=rest.getY(i)+weightA*poseA.getY(i)+weightB*poseB.getY(i)
+          +(beating ? beatA*strokeA.getY(i)+beatB*strokeB.getY(i) : 0)
         lift=Math.max(lift,groundAtVertex(i)-y-slopes[ring]*lateralOffset[i])
       }
       lifts[ring]=lift
     }
     // Projecting rhinophores, oral tentacles and cerata can reach a ledge before the foot.
-    for (const [joint,{ring,anchorZ,points}] of supports) {
+    for (const [joint,{triangle,points,retractable}] of supports) {
+      if (retractable) continue
       let support = -Infinity
       for (const point of points) {
         offset.copy(point).applyQuaternion(joint.quaternion).add(joint.position)
@@ -298,15 +434,20 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
         const wz=slug.position.z+scale*(cos*offset.z-sin*offset.x)
         support=Math.max(support,heightAt(wx,wz)/scale-offset.y)
       }
-      const base = Math.floor(ring)
-      for (const r of [base,base+1]) {
-        lifts[r]=Math.max(lifts[r],support-slopes[r]*(anchorZ-rest.getZ(r*(slices+1))))
-      }
+      for (const {ring,index,weight} of triangle) support-=weight*slopes[ring]*lateralOffset[index]
+      for (const {ring,weight} of triangle) if (weight>0) lifts[ring]=Math.max(lifts[ring],support)
     }
     // Bridge abrupt changes between adjacent sections without lowering any foot.
     const maxStep=2.6/rings
     for(let r=1;r<=rings;r++) lifts[r]=Math.max(lifts[r],lifts[r-1]-maxStep)
     for(let r=rings-1;r>=0;r--) lifts[r]=Math.max(lifts[r],lifts[r+1]-maxStep)
+    // Lift only the leading third above the solved surface. The middle of
+    // the foot remains planted even when the nose is already on a ledge.
+    if (probe) {
+      for (let r=Math.ceil(rings*.64);r<=rings;r++) {
+        lifts[r]+=.34*probe*T.MathUtils.smoothstep(r/rings,.64,1)
+      }
+    }
     if (swim === 0 || launchHeight === undefined) launchHeight = lifts[rings/2]*scale
     if (swim > 0) {
       const cruise = (swimHeight ?? launchHeight+scale*(1.18+.10*weightB))/scale
@@ -338,9 +479,33 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
     geometry.boundingSphere!.radius=poseRadius+maxShift
     groundedNormals.needsUpdate=true
     appendages.forEach((joint,i)=>{
-      const ring=(anchors[i].x/2.6+.5)*rings
-      const base=Math.floor(ring)
-      joint.position.y+=T.MathUtils.lerp(sectionShift(base,anchors[i].z),sectionShift(base+1,anchors[i].z),ring-base)-center
+      // A curled rim moves vertices along X, so X alone cannot identify the ring.
+      for (const {index,weight} of anchors[i].triangle) {
+        joint.position.y+=weight*(grounded.getY(index)-rest.getY(index))
+      }
+      // Tuck the soft oral lobe at a steep face or when a turn would extend
+      // it beyond the clearance reserved by the feeding route.
+      // Lifting the whole head here would pull the mouth away from its bite.
+      const support=supports.get(joint)
+      if (!support?.retractable) return
+      const clears=(extension:number)=>support.points.every(point=>{
+        offset.copy(point).applyQuaternion(joint.quaternion).multiplyScalar(extension).add(joint.position)
+        if (offset.x**2+offset.z**2>slug.userData.crawlRadius**2) return false
+        const wx=x+scale*(cos*offset.x+sin*offset.z)
+        const wz=z+scale*(cos*offset.z-sin*offset.x)
+        return slug.position.y+scale*offset.y>=heightAt(wx,wz)
+      })
+      let extension=1
+      if (!clears(1)) {
+        let upper=1
+        extension=0
+        for (let step=0;step<6;step++) {
+          const mid=(extension+upper)/2
+          if (clears(mid)) extension=mid
+          else upper=mid
+        }
+      }
+      joint.scale.setScalar(extension)
     })
     if (resting) restingContact={heightAt,x,z,heading,scale,y:slug.position.y,jointHeights:appendages.map(joint=>joint.position.y)}
   }
@@ -367,7 +532,7 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
     body.getVertexPosition(rings*(slices+1),lips.position)
     slug.worldToLocal(biteDirection.copy(target)).sub(lips.position)
     const length=biteDirection.length()
-    if (length>.32) return false
+    if (length>blueBiteReach) return false
     lips.visible=true
     lips.position.addScaledVector(biteDirection,.5)
     if (length>.0001) lips.quaternion.setFromUnitVectors(forward,biteDirection.divideScalar(length))
@@ -432,6 +597,7 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
       for (const material of Array.isArray(part.material) ? part.material : [part.material]) materials.add(material)
     })
     body.material.map?.dispose()
+    if (body.material.bumpMap!==skinGrain) body.material.bumpMap?.dispose()
     for (const geometry of geometries) geometry.dispose()
     for (const material of materials) material.dispose()
   }

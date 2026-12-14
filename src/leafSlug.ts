@@ -18,12 +18,12 @@ export function appendLeafVertex(points: number[], u: number, s: number, c: numb
   points.push((u-.5)*2.6,y,z)
 }
 
-export function paintLeafMantle(pixels: Uint8Array, width: number, height: number) {
+export function paintLeafMantle(pixels: Uint8Array, width: number, height: number, variant=0) {
   const olive = new T.Color(0x98a857), butter = new T.Color(0xe5dd7d)
   const dark = new T.Color(0x342c24), orange = new T.Color(0xf3a33c)
   const cream = new T.Color(0xf8f4cf), color = new T.Color()
   // One irregular fleck per occupied cell. Wrap the rows across the dorsal seam.
-  let seed = 1673
+  let seed = 1673+Math.imul(variant,2654435761)
   function random() {
     seed = (Math.imul(seed,1664525)+1013904223) >>> 0
     return seed/4294967296
@@ -40,12 +40,18 @@ export function paintLeafMantle(pixels: Uint8Array, width: number, height: numbe
       const u = (x+.5)/width
       const mottle = Math.sin(17*u+3*Math.cos(2*Math.PI*v))*Math.cos(6*Math.PI*v+8*u)
       color.copy(olive).lerp(butter,.49+.22*mottle+.16*Math.sin(Math.PI*side*2))
+      const lip = smooth(u,.035,.14)*(1-smooth(u,.67,.80))
+      const vein=17*u+1.1*Math.sin(7*side)+.17*mottle
+      const branch=Math.abs(Math.sin(Math.PI*(vein+.28*Math.sin(27*side+12*u))))
+      const network=(1-smooth(Math.abs(Math.sin(Math.PI*vein)),.02,.19))+.57*(1-smooth(branch,0,.14))
+      const foldArea=lip*smooth(side,0,.07)*(1-smooth(side,.18,.28))
+      const shade=1-smooth(Math.abs(Math.sin(Math.PI*(vein-.059))),0,.24)
+      color.lerp(olive,.58*shade*foldArea).lerp(cream,.50*network*foldArea)
       const col = Math.floor(u*columns), row = Math.floor(v*rows)
       const fleck = flecks[row*columns+col]
       const radius = Math.hypot((u*columns-col-fleck.x)/fleck.rx,(v*rows-row-fleck.y)/fleck.ry)
       if (fleck.pigment < .53) color.lerp(dark,1-smooth(radius,.73,1.15))
       else if (fleck.pigment > .93) color.lerp(cream,1-smooth(radius,.68,1.12))
-      const lip = smooth(u,.035,.14)*(1-smooth(u,.67,.80))
       const fold = .5+.5*Math.tanh(1.8*foldWave(u,v<.5 ? 1 : -1))
       const edge = side-.25+.005*Math.sin(24*u+2*fold)
       const distance = Math.abs(edge)

@@ -1,10 +1,33 @@
 import * as T from 'three'
 import {crawlSpeed} from './crawl.ts'
-import {canEnterLane, canPassFeeder, clearFeedingPath, clearsLane, findFeedingRoute, type FeedingSeat} from './feedingRoute.ts'
+import {canEnterLane, canPassFeeder, clearFeedingPath, clearsDisk, clearsLane, findFeedingRoute, residentRadius, type FeedingSeat} from './feedingRoute.ts'
 import {clearsJelly,surfacePoint} from './surfaceDrift.ts'
+import {blueBiteReach} from './species.ts'
 
 type HeightAt=(x:number,z:number)=>number
-type MealStage='approaching'|'eating'|'returning'|'retrying'|'finished'
+type MealStage='approaching'|'eating'|'returning'|'retrying'|'unreachable'|'finished'
+const noseGap=.14
+const lastBiteFraction=.25
+
+// A cluster straddling a ledge can leave the nose on one level and the
+// shrinking food on another. Search inwards only as far as necessary.
+export function spongeSpot(point:T.Vector3,center:T.Vector3,heightAt:HeightAt,scale:number) {
+  const steps=Math.ceil(Math.hypot(point.x-center.x,point.z-center.z)/.06)
+  const spot=new T.Vector3()
+  const verticalReach=scale*Math.sqrt(blueBiteReach**2-noseGap**2)
+  for (let i=0;i<steps;i++) {
+    spot.lerpVectors(point,center,i/steps)
+    const y=heightAt(spot.x,spot.z)
+    let relief=0
+    for (let j=0;j<12;j++) {
+      const angle=j*Math.PI/6
+      const height=heightAt(spot.x+.19*Math.cos(angle),spot.z+.19*Math.sin(angle))
+      relief=Math.max(relief,Math.abs(height-y))
+    }
+    if (relief<=verticalReach) return spot.setY(y)
+  }
+  return center.clone()
+}
 
 function clearFood(group:T.Group) {
   group.removeFromParent()
@@ -16,6 +39,62 @@ function clearFood(group:T.Group) {
   })
   for (const geometry of geometries) geometry.dispose()
   for (const material of materials) material.dispose()
+}
+
+const seatCount=48
+const lobeOffsets=[[-.19,.01,.79],[-.09,-.065,.94],[-.01,.064,1],[.09,-.035,1.08],[.18,.035,.82]]
+
+// Route feasibility only needs the horizontal positions of successive bites.
+// Fit the mesh to the rock and score the slope once a placement is chosen.
+function spongeLayout(slug:T.Group,point:T.Vector3,residents:T.Group[],canopies:T.Plane[][]) {
+  const direction=new T.Vector3().subVectors(point,slug.position).setY(0)
+  if (direction.lengthSq()<.0001) direction.set(Math.cos(slug.rotation.y),0,-Math.sin(slug.rotation.y))
+  direction.normalize()
+  const across=new T.Vector3(-direction.z,0,direction.x)
+  const preferred=Math.atan2(-direction.z,direction.x)
+  const layout=lobeOffsets.map(([along,side,size])=>({
+    position:point.clone().addScaledVector(direction,along).addScaledVector(across,side),size,
+  }))
+  function feedingPositions(index:number,seat:T.Vector3) {
+    const origin=layout[index].position
+    return layout.slice(index+1).map(({position})=>seat.clone().add(position).sub(origin))
+  }
+  function approaches(eater:T.Group,index:number,rejected?:Set<number>) {
+    const target=layout[index].position, scale=eater.scale.x
+    const clear=(from:T.Vector3,to:T.Vector3)=>clearFeedingPath(from,to,eater,residents,canopies)
+    const candidates=[]
+    for (let i=0;i<seatCount;i++) {
+      const angle=preferred+i*2*Math.PI/seatCount
+      if (rejected?.has(angle)) continue
+      const forward=new T.Vector3(Math.cos(angle),0,-Math.sin(angle))
+      // Leave room ahead of the nose for the lip instead of standing on the next lobe.
+      const seat=target.clone().addScaledVector(forward,-(1.30+noseGap)*scale)
+      // Interleave straight and side bites. Reserve the reverse bend for
+      // slopes where the usual approach would lift the mouth off the food.
+      const reverse=i%2===1
+      const offset=reverse ? -.15 : i%4===0 ? 0 : .15
+      const lateral=(.17+offset)*scale
+      seat.x-=forward.z*lateral
+      seat.z+=forward.x*lateral
+      let previous=seat
+      const accessible=feedingPositions(index,seat).every(p=>{
+        const reachable=clear(previous,p) && clear(p,p)
+        previous=p
+        return reachable
+      })
+      if (!accessible) continue
+      candidates.push({point:seat,heading:angle,cost:0,forward,offset,reverse})
+    }
+    return candidates
+  }
+  return {layout,feedingPositions,approaches}
+}
+
+export function canReachSponge(slug:T.Group,point:T.Vector3,residents:T.Group[],canopies:T.Plane[][]) {
+  const start=slug.position
+  if (!clearFeedingPath(start,start,slug,residents,canopies)) return false
+  const {approaches}=spongeLayout(slug,point,residents,canopies)
+  return !!findFeedingRoute(start,approaches(slug,0),slug,residents,canopies)
 }
 
 export function createSpongeMeal(slug:T.Group, point:T.Vector3, heightAt:HeightAt & {surfaceAt?:HeightAt}, residents:T.Group[], canopies:T.Plane[][]=[]) {
@@ -33,14 +112,11 @@ export function createSpongeMeal(slug:T.Group, point:T.Vector3, heightAt:HeightA
     colors.push(color.r,color.g,color.b)
   }
   geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3))
-  const direction=new T.Vector3().subVectors(point,slug.position).setY(0)
-  if (direction.lengthSq()<.0001) direction.set(Math.cos(slug.rotation.y),0,-Math.sin(slug.rotation.y))
-  direction.normalize()
-  const across=new T.Vector3(-direction.z,0,direction.x)
   const surfaceAt=heightAt.surfaceAt ?? heightAt
   function fitLobe(lobe:T.Mesh<T.LatheGeometry>,size:number) {
     lobe.scale.setScalar(size)
-    if (!size) return
+    if (!size) return 0
+    let top=-Infinity
     const vertices=lobe.geometry.getAttribute('position')
     for (let i=0;i<vertices.count;i++) {
       const x=lobe.position.x+size*pos.getX(i), z=lobe.position.z+size*pos.getZ(i)
@@ -48,76 +124,83 @@ export function createSpongeMeal(slug:T.Group, point:T.Vector3, heightAt:HeightA
       // The base follows the rock. Keep the pore above the supporting slope as it shrinks.
       const y=pos.getY(i)
       vertices.setY(i,y+(rise<0 ? rise*(1-T.MathUtils.smoothstep(y,0,.087)) : rise)/size)
+      top=Math.max(top,lobe.position.y+size*vertices.getY(i))
     }
     vertices.needsUpdate=true
     lobe.geometry.computeVertexNormals()
     lobe.geometry.computeBoundingSphere()
+    return top
   }
-  const lobes=[[-.19,.01,.79],[-.09,-.065,.94],[-.01,.064,1],[.09,-.035,1.08],[.18,.035,.82]].map(([along,side,size])=>{
+  const {layout,feedingPositions,approaches}=spongeLayout(slug,point,residents,canopies)
+  const lobes=layout.map(({position,size})=>{
     const lobe=new T.Mesh(geometry.clone(),material)
-    lobe.position.copy(point).addScaledVector(direction,along).addScaledVector(across,side)
+    lobe.position.copy(position)
     lobe.position.y=heightAt(lobe.position.x,lobe.position.z)
-    fitLobe(lobe,size)
+    const top=fitLobe(lobe,size)
     lobe.castShadow=lobe.receiveShadow=true
     food.add(lobe)
-    return {lobe,size}
+    return {lobe,size,top}
   })
   geometry.dispose()
 
   const location=slug.position.clone(), contact=new T.Vector3(), sample=new T.Vector3(), mouth=new T.Vector3()
   const turningStep=new T.Vector3()
   let steering=0
-  const preferred=Math.atan2(-direction.z,direction.x)
-  const seatCount=24
+  const ramp=.066
   let heading=slug.rotation.y, effort=0, stage:MealStage='approaching', index=0, biteTime=0
   let route:ReturnType<typeof findFeedingRoute>, retryIn=0, blockedTime=0, seated=false, onPatrol=true
+  let missedTime=0
   const rejected=new Set<number>()
   const lanes:T.Vector3[][]=[]
   const clear=(from:T.Vector3,to:T.Vector3)=>clearFeedingPath(from,to,slug,residents,canopies)
   let routeScale=slug.scale.x
-  function feedingPositions(seat:T.Vector3) {
-    const origin=lobes[index].lobe.position
-    return lobes.slice(index+1).map(({lobe})=>seat.clone().add(lobe.position).sub(origin))
-  }
-  function seats():FeedingSeat[] {
-    const target=lobes[index].lobe.position, scale=slug.scale.x
-    const candidates:FeedingSeat[]=[]
-    for (let i=0;i<seatCount;i++) {
-      const angle=preferred+i*2*Math.PI/seatCount
-      if (rejected.has(angle)) continue
-      const forward=new T.Vector3(Math.cos(angle),0,-Math.sin(angle))
-      const seat=target.clone().addScaledVector(forward,-1.34*scale)
-      // Between head-on approaches, let the lips reach sideways on a rock slope.
-      const lateral=(i%2===0 ? .17 : .32)*scale
-      seat.x-=forward.z*lateral
-      seat.z+=forward.x*lateral
-      let previous=seat
-      const accessible=feedingPositions(seat).every(p=>{
-        const reachable=clear(previous,p) && clear(p,p)
-        previous=p
-        return reachable
-      })
-      if (!accessible) continue
+  function seats(eater:T.Group,yaw:number):FeedingSeat[] {
+    const target=lobes[index].lobe.position, scale=eater.scale.x
+    return approaches(eater,index,rejected).map(({point,heading:angle,forward,offset,reverse})=>{
       // Approach uphill where possible: the foot can bridge a steep drop and lift the nose.
       let rise=0
       for (const back of [.20,.45,.75]) {
         rise=Math.max(rise,heightAt(target.x-back*forward.x,target.z-back*forward.z)-target.y)
       }
-      candidates.push({point:seat,heading:angle,cost:rise*5+.35*(1-Math.cos(angle-heading))})
-    }
-    return candidates
+      // Estimate the last bite at the relaxed nose (local x=1.30, z=-.17).
+      // A taller neighbour can prop it up even on an otherwise gentle slope.
+      const dx=scale*(-noseGap*forward.x-offset*forward.z)
+      const dz=scale*(-noseGap*forward.z+offset*forward.x)
+      const lift=spongeHeight(target.x+dx,target.z+dz,index+1)-target.y
+      const gap=Math.hypot(dx,dz,Math.max(0,lift-.14*lobes[index].size*lastBiteFraction))
+      const miss=Math.max(0,gap-blueBiteReach*scale)
+      const cost=rise*5+miss*20+.35*(1-Math.cos(angle-yaw))+(reverse ? .25 : 0)
+      return {point,heading:angle,cost}
+    })
   }
   function plot(home:T.Vector3,homeHeading:number) {
     if (onPatrol && !clear(home,home)) return
     const returning=stage==='returning' || stage==='retrying'
-    const goals=returning ? [{point:home.clone(),heading:homeHeading,cost:0}] : seats()
+    const goals=returning ? [{point:home.clone(),heading:homeHeading,cost:0}] : seats(slug,heading)
     route=findFeedingRoute(location,goals,slug,residents,canopies,returning ? lanes.flat() : [])
     if (route) {
       if (onPatrol) lanes.length=0
-      lanes.push([location.clone(),...route.points,...(returning ? [] : feedingPositions(route.seat.point))])
+      lanes.push([location.clone(),...route.points,...(returning ? [] : feedingPositions(index,route.seat.point))])
     }
   }
   plot(location,heading)
+  function tryEater(candidate:T.Group) {
+    if (!onPatrol || route || index || biteTime || stage!=='approaching' || candidate===slug) return false
+    const {position,rotation,scale}=candidate
+    if (!clearFeedingPath(position,position,candidate,residents,canopies)) return false
+    const approach=findFeedingRoute(position,seats(candidate,rotation.y),candidate,residents,canopies)
+    if (!approach) return false
+    // Keep the original lobes fixed on the rock. Only the departure slot changes.
+    slug=candidate
+    routeScale=scale.x
+    location.copy(position)
+    heading=rotation.y
+    steering=retryIn=0
+    route=approach
+    lanes.length=0
+    lanes.push([location.clone(),...route.points,...feedingPositions(index,route.seat.point)])
+    return true
+  }
   function resetPatrol() {
     route=undefined
     retryIn=0
@@ -125,15 +208,17 @@ export function createSpongeMeal(slug:T.Group, point:T.Vector3, heightAt:HeightA
     seated=false
     onPatrol=true
     lanes.length=0
+    stage=rejected.size ? 'unreachable' : 'approaching'
     rejected.clear()
-    if (index<lobes.length) stage='approaching'
   }
   function advance(seconds:number,home:T.Vector3,homeHeading:number,patrolEffort=0) {
+    if (stage==='unreachable') return patrolEffort
     if (slug.scale.x!==routeScale) {
       // A new body size changes the feeding seat and the clearance along each leg.
       routeScale=slug.scale.x
       route=undefined
       rejected.clear()
+      missedTime=0
       retryIn=0
     }
     if (onPatrol) {
@@ -142,6 +227,13 @@ export function createSpongeMeal(slug:T.Group, point:T.Vector3, heightAt:HeightA
       heading=homeHeading
       effort=patrolEffort
       if (stage==='returning') { stage='finished'; return effort }
+    }
+    // Bound the time spent circling a bite that cannot be reached. Leave
+    // ordinary waiting for a neighbour and the journey home unrestricted.
+    if (rejected.size && stage!=='retrying' && (missedTime+=seconds)>=30) {
+      stage='retrying'
+      route=undefined
+      retryIn=0
     }
     const returning=stage==='returning' || stage==='retrying'
     if (returning && route && (route.seat.point.x!==home.x || route.seat.point.z!==home.z)) route=undefined
@@ -172,7 +264,8 @@ export function createSpongeMeal(slug:T.Group, point:T.Vector3, heightAt:HeightA
       effort+=(Math.max(turnEffort,targetEffort)-effort)*-Math.expm1(-seconds*.9)
       if (distance>.001) {
         // Pivot around the rear foot in a small arc if the route has room.
-        const radius=shuffle ? 0 : .15*slug.scale.x*(1-alignment)
+        // A pivot can overshoot a short intermediate leg and circle it forever.
+        const radius=distance<.18 ? 0 : .15*slug.scale.x*(1-alignment)
         turningStep.copy(location)
         turningStep.x+=radius*(Math.cos(heading)-Math.cos(heading-turn))
         turningStep.z-=radius*(Math.sin(heading)-Math.sin(heading-turn))
@@ -227,7 +320,12 @@ export function createSpongeMeal(slug:T.Group, point:T.Vector3, heightAt:HeightA
     }
     stage='eating'
     biteTime=nextTime
-    fitLobe(lobe,size*(1-biteTime))
+    missedTime=0
+    // Swallow the last mouthful while it is still in contact with the lips.
+    const remaining=biteTime===1 ? 0 : T.MathUtils.lerp(1,lastBiteFraction,biteTime)
+    lobes[index].top=fitLobe(lobe,size*remaining)
+    // A resting foot caches its support by sampler identity.
+    support=(x,z)=>spongeHeight(x,z)
     if (biteTime===1) {
       lobe.visible=false
       biteTime=0
@@ -236,8 +334,29 @@ export function createSpongeMeal(slug:T.Group, point:T.Vector3, heightAt:HeightA
       if (++index===lobes.length) stage='returning'
     }
   }
-  function canPass(from:T.Vector3,to:T.Vector3,resident:T.Group) {
-    return onPatrol || (canPassFeeder(from,to,resident,slug) && lanes.every(lane=>canEnterLane(from,to,resident,slug,lane)))
+  // On a single-file circuit, stopping at the food would eventually block every
+  // departure slot. Support the eater as well as passing feet, keeping the
+  // ramp outside the solid rim short enough for the lips to reach over it.
+  function spongeHeight(x:number,z:number,first=0) {
+    let height=heightAt(x,z)
+    for (let i=first;i<lobes.length;i++) {
+      const {lobe,top}=lobes[i]
+      if (!lobe.visible) continue
+      const edge=Math.hypot(x-lobe.position.x,z-lobe.position.z)-.12*lobe.scale.x
+      if (edge<ramp) height=Math.max(height,T.MathUtils.lerp(top+.005,height,T.MathUtils.smoothstep(edge,.025,ramp)))
+    }
+    return height
+  }
+  let support:HeightAt=spongeHeight
+  function patrolGround(resident:T.Group):HeightAt {
+    const reach=residentRadius(resident)+ramp
+    return lobes.some(({lobe})=>lobe.visible && Math.hypot(resident.position.x-lobe.position.x,
+      resident.position.z-lobe.position.z)<reach+.12*lobe.scale.x) ? support : heightAt
+  }
+  function canPass(from:T.Vector3,to:T.Vector3,resident:T.Group,ground?:HeightAt) {
+    if (!onPatrol && (!canPassFeeder(from,to,resident,slug) || !lanes.every(lane=>canEnterLane(from,to,resident,slug,lane)))) return false
+    return ground===support || lobes.every(({lobe})=>!lobe.visible ||
+      clearsDisk(from,to,lobe.position,residentRadius(resident)+.12*lobe.scale.x))
   }
   function canPlace(point:T.Vector3,resident:T.Group) {
     if (!onPatrol) {
@@ -247,9 +366,7 @@ export function createSpongeMeal(slug:T.Group, point:T.Vector3, heightAt:HeightA
       if (!lanes.every(lane=>clearsLane(point,resident,slug,lane))) return false
     }
     if (resident===slug) return true
-    const radius=(resident.userData.crawlRadius ?? 1.85)*resident.scale.x
-    return (onPatrol || canPassFeeder(point,point,resident,slug)) && lobes.every(({lobe})=>
-      !lobe.visible || Math.hypot(point.x-lobe.position.x,point.z-lobe.position.z)>=radius+.12*lobe.scale.x)
+    return canPass(point,point,resident)
   }
   function returnToPatrol() {
     if (stage==='returning' || stage==='retrying') return
@@ -257,7 +374,7 @@ export function createSpongeMeal(slug:T.Group, point:T.Vector3, heightAt:HeightA
     route=undefined
     retryIn=0
   }
-  return {food,advance,graze,canPass,canPlace,returnToPatrol,get onPatrol(){return onPatrol},
+  return {food,advance,graze,tryEater,patrolGround,canPass,canPlace,returnToPatrol,get onPatrol(){return onPatrol},
     get steering(){return steering},get waiting(){return onPatrol && !route},get stage(){return stage},dispose:()=>clearFood(food)}
 }
 

@@ -108,5 +108,6 @@ export function createSurfaceDrift(slug: Group, start = Math.random(), elapsed =
     tapAge=0
     return true
   }
-  return {advance,wake,offset:start,get progress(){ return progress },get crossflow(){ return crossflow }}
+  return {advance,wake,offset:start,get progress(){ return progress },get crossflow(){ return crossflow },
+    get reflex(){ return tapResponse() }}
 }

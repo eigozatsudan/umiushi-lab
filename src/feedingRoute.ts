@@ -4,14 +4,14 @@ import {residentCrawlScale} from './crawl.ts'
 // Horizontal envelopes include a posed mantle and projecting appendages, even while turning.
 const eaterRadius=1.70
 const fullCrawlScale=residentCrawlScale(1)
-function residentRadius(resident:Group,scale=resident.scale.x) {
+export function residentRadius(resident:Group,scale=resident.scale.x) {
   return scale*(resident.userData.crawlRadius ?? 1.85)
 }
 function canopyClearance(eater:Group) {
   // A roster edit can restore the feeder's full size anywhere along this path.
   return residentRadius(eater,Math.max(eater.scale.x,fullCrawlScale))
 }
-function clearsDisk(from:Vector3,to:Vector3,center:Vector3,radius:number) {
+export function clearsDisk(from:Vector3,to:Vector3,center:Vector3,radius:number) {
   const dx=to.x-from.x, dz=to.z-from.z, lengthSq=dx*dx+dz*dz
   const x=from.x-center.x, z=from.z-center.z
   const dot=x*dx+z*dz

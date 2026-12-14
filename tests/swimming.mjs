@@ -26,7 +26,8 @@ for(let tick=0;tick<900;tick++) {
   assert(Math.abs(swim-lastSwim)<.11)
   lastSwim=swim
   const phase=tick*.25
-  model.poseBody(phase,.08+.92*Math.max(activity,swimmer.stroke))
+  model.poseBody(phase,.08+.92*Math.max(activity,swimmer.stroke),0,0,activity*swimmer.bend,0,
+    {stroke:swimmer.stroke,probe:swimmer.probe})
   model.settleOnGround(ground,swim)
   model.slug.updateMatrixWorld()
   const body=model.slug.children[0]
@@ -67,7 +68,7 @@ for (const elevation of [0,.8]) {
   const floor = () => elevation
   function frame(dt) {
     crawl.advance(dt)
-    dancer.poseBody(0,.08+.92*crawl.stroke)
+    dancer.poseBody(0,.08+.92*crawl.stroke,0,0,0,0,{stroke:crawl.stroke})
     dancer.settleOnGround(floor,crawl.swim)
     return dancer.slug.position.y-elevation
   }

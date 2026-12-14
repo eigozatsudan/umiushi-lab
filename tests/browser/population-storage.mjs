@@ -23,6 +23,9 @@ try {
       })
       const tx=db.transaction('cards','readwrite')
       tx.objectStore('cards').add({specimen:'#020 アオウミウシ'})
+      tx.objectStore('cards').add({specimen:'#9007199254740991 不正な番号'})
+      tx.objectStore('cards').add({specimen:'#9007199254740990 採番の余地がない番号'})
+      tx.objectStore('cards').add({specimen:['#099 配列']})
       await new Promise(resolve=>{tx.oncomplete=resolve})
       // Keep a journal writer active while both tabs restore the legacy roster.
       const writer=db.transaction('cards','readwrite')
@@ -95,6 +98,121 @@ try {
   const full=await stored(b)
   assert.equal(full.length,12)
   assert.equal(new Set(full.map(({number})=>number)).size,12)
+
+  // The journal contains both a higher real ID and unusable numbers. Race
+  // recovery requests just as two open editors could after a failed read.
+  await a.evaluate(async()=>{
+    for (const [name,store] of [['umiushi-observations','cards'],['umiushi-population','population']]) {
+      const request=indexedDB.open(name)
+      await new Promise(resolve=>request.onsuccess=resolve)
+      const tx=request.result.transaction(store,'readwrite')
+      if (store==='cards') tx.objectStore(store).add({specimen:'#123 アオウミウシ'})
+      else tx.objectStore(store).put({residents:[{kind:'unknown',number:71}],lastNumber:Number.MAX_SAFE_INTEGER},'tank')
+      await new Promise(resolve=>tx.oncomplete=resolve)
+      request.result.close()
+    }
+  })
+  const [first,second]=await Promise.all([a,b].map(page=>page.evaluate(async()=>
+    (await import('/src/populationStore.ts')).readPopulation('recover'))))
+  assert.deepEqual(first,second)
+  assert.deepEqual(first.map(({number})=>number),[124,125,126,127,128,129,130,131,132])
+  const after=await a.evaluate(async()=>(await import('/src/populationStore.ts')).readPopulation({kind:'blue',delta:1}))
+  assert.equal(after.at(-1).number,133)
+  // A malformed legacy counter needs explicit recovery. Preserve the original
+  // localStorage copy and use its other IDs even without a journal or tank key.
+  const legacy=await browser.newPage()
+  await legacy.route('**/src/main.ts',route=>route.fulfill({contentType:'text/javascript',body:''}))
+  await legacy.goto(url)
+  assert.deepEqual(await legacy.evaluate(async()=>{
+    const {readPopulation,InvalidPopulationError}=await import('/src/populationStore.ts')
+    const key='umiushi-population-v1'
+    const original=JSON.stringify([{kind:'blue',number:67},{kind:'blue',number:Number.MAX_SAFE_INTEGER-1}])
+    localStorage.setItem(key,original)
+    try {
+      await readPopulation({kind:'blue',delta:1})
+      throw new Error('Unexpected migration')
+    } catch (error) {
+      if (!(error instanceof InvalidPopulationError)) throw error
+    }
+    const recovered=await readPopulation('recover')
+    return [localStorage.getItem(key)===original,recovered[0].number,recovered.at(-1).number]
+  }),[true,68,76])
+  // Corrupt legacy data must not be silently replaced on first edit, even
+  // when some of the IDs belong to unrecognised species.
+  for (const [raw,firstNumber] of [
+    [JSON.stringify([{kind:'dragon',number:10},{kind:'unknown',number:42}]),43],
+    ['[{"kind":',10],
+  ]) {
+    const page=await browser.newPage()
+    await page.route('**/src/main.ts',route=>route.fulfill({contentType:'text/javascript',body:''}))
+    await page.goto(url)
+    const result=await page.evaluate(async raw=>{
+      const {readPopulation,InvalidPopulationError}=await import('/src/populationStore.ts')
+      const key='umiushi-population-v1'
+      localStorage.setItem(key,raw)
+      for (const operation of [undefined,{kind:'blue',delta:1}]) {
+        try {
+          await readPopulation(operation)
+          throw new Error('Corrupt roster accepted')
+        } catch (error) {
+          if (!(error instanceof InvalidPopulationError)) throw error
+        }
+      }
+      const open=indexedDB.open('umiushi-population')
+      await new Promise(resolve=>open.onsuccess=resolve)
+      const records=async()=>{
+        const read=open.result.transaction('population').objectStore('population').getAll()
+        await new Promise(resolve=>read.onsuccess=resolve)
+        return read.result
+      }
+      const before=await records()
+      const recovered=await readPopulation('recover')
+      const saved=await records()
+      open.result.close()
+      return [before.length,recovered[0].number,saved.includes(raw),localStorage.getItem(key)===raw]
+    },raw)
+    assert.deepEqual(result,[0,firstNumber,true,true])
+    await page.close()
+  }
+  // A successful edit must survive reloading. Reject the following addition
+  // before committing an exhausted counter and keep removals available.
+  await a.evaluate(async()=>{
+    const open=indexedDB.open('umiushi-population')
+    await new Promise(resolve=>open.onsuccess=resolve)
+    const tx=open.result.transaction('population','readwrite')
+    tx.objectStore('population').put({lastNumber:Number.MAX_SAFE_INTEGER-3,residents:[{kind:'blue',number:145}]},'tank')
+    await new Promise(resolve=>tx.oncomplete=resolve)
+    open.result.close()
+    window.dispatchEvent(new Event('pageshow'))
+  })
+  await waitCount(a,1)
+  await click(a,'アオウミウシを1匹増やす')
+  await waitCount(a,2)
+  const lastValid=await stored(a)
+  assert.equal(lastValid.at(-1).number,Number.MAX_SAFE_INTEGER-2)
+  await click(a,'アオウミウシを1匹増やす')
+  await a.waitForFunction(()=>document.querySelector('#population-notice').textContent.includes('個体番号が上限'))
+  assert.deepEqual(await stored(a),lastValid)
+  await click(a,'アオウミウシを1匹減らす')
+  await waitCount(a,1)
+  assert.deepEqual(await stored(a),lastValid.slice(0,1))
+  // The last safe ID leaves no room for another addition. The editor must
+  // offer recovery immediately and allow additions afterwards.
+  await a.evaluate(async()=>{
+    const open=indexedDB.open('umiushi-population')
+    await new Promise(resolve=>open.onsuccess=resolve)
+    const tx=open.result.transaction('population','readwrite')
+    tx.objectStore('population').put({lastNumber:Number.MAX_SAFE_INTEGER-1,residents:[{kind:'blue',number:145}]},'tank')
+    await new Promise(resolve=>tx.oncomplete=resolve)
+    open.result.close()
+    window.dispatchEvent(new Event('pageshow'))
+  })
+  await a.locator('#population-recover').click()
+  await a.locator('#population-recover').waitFor({state:'hidden'})
+  assert.equal((await stored(a))[0].number,146)
+  await click(a,'アオウミウシを1匹増やす')
+  await waitCount(a,10)
+  assert.equal((await stored(a)).at(-1).number,155)
   assert.deepEqual(errors,[])
   console.log('Migration, simultaneous edits, ID continuity, failed saves, retries and the population limit verified')
 } finally {

@@ -34,6 +34,9 @@ try {
     cards.add({...shared,view:'overview'})
     cards.add({...shared,view:'waterline'})
     cards.add({...shared,specimen:'#008 コリフェリナ'})
+    for (const key of ['1','old','new',new Date(1),[1]]) {
+      cards.add({...shared,view:'overview',time:-2000},key)
+    }
     cards.add({image})
     await new Promise(resolve=>{tx.oncomplete=resolve})
     window.legacyJournal=db
@@ -80,7 +83,10 @@ try {
   for (let i=0;i<2;i++) await page.click('#journal-more')
   await page.waitForSelector('#journal-more',{state:'hidden'})
   const all=await titles.allTextContents()
-  assert.equal(all.length,59)
+  assert.equal(all.length,64)
+  const imported=page.locator('#observation-cards figure[data-time="-2000"] button')
+  assert.equal(await imported.count(),5)
+  assert.equal(new Set(await imported.evaluateAll(buttons=>buttons.map(b=>b.getAttribute('aria-label')))).size,5)
   assert.equal(new Set(all.slice(2,55)).size,53,'Paging across equal timestamps must preserve every card once')
   // Open the next card before the browser delivers the first dialog's close event.
   const reopened=await page.evaluate(async ()=>{
@@ -133,6 +139,42 @@ try {
   assert(await dialog.locator('.photo-frame').evaluate(frame=>frame.scrollWidth>frame.clientWidth))
   await dialog.getByRole('button',{name:'閉じる'}).click()
   await dialog.waitFor({state:'hidden'})
+
+  // A later successful capture must not hide a previous failure. Retry the original blob once.
+  const failNextSave=()=>page.evaluate(()=>{
+    const add=IDBObjectStore.prototype.add
+    IDBObjectStore.prototype.add=function(...args) {
+      IDBObjectStore.prototype.add=add
+      const request=add.apply(this,args)
+      this.transaction.abort()
+      return request
+    }
+  })
+  await failNextSave()
+  await capture.click()
+  const failed=page.locator('figure').filter({hasText:'撮影した個体3'})
+  const retry=failed.getByRole('button',{name:'再保存',exact:true})
+  await retry.waitFor()
+  const image=await failed.locator('img').getAttribute('src')
+  await capture.click()
+  await page.waitForFunction(()=>document.querySelector('#capture').classList.contains('saved'))
+  assert.match(await failed.textContent(),/未保存/)
+  await failNextSave()
+  await retry.click()
+  await page.waitForFunction(()=>document.querySelector('.unsaved')?.textContent.includes('再保存できません'))
+  await retry.evaluate(button=>{button.click();button.click()})
+  await retry.waitFor({state:'detached'})
+  assert.equal(await failed.count(),1)
+  assert.equal(await failed.locator('img').getAttribute('src'),image)
+  assert.doesNotMatch(await failed.textContent(),/未保存/)
+  await page.reload()
+  await page.evaluate(async()=>{
+    const {setupObservationJournal}=await import('/src/observationJournal.ts')
+    setupObservationJournal(document.querySelector('#tank'))
+  })
+  await failed.waitFor()
+  assert.equal(await failed.count(),1)
+  assert.deepEqual((await titles.allTextContents()).slice(0,2),['撮影した個体4','撮影した個体3'])
   assert.deepEqual(errors,[])
 } finally {
   await browser?.close()
