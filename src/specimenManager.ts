@@ -43,7 +43,8 @@ function openPosition(progress:number[]) {
 
 export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof createAquarium>,
   heightAt:ReturnType<typeof createGroundHeight>,surfaceSwimmers:T.Group[],residents:Resident[],
-  moonReflection:T.Uniform<number>,takePortrait:ReturnType<typeof createPortraitRenderer>,reduced:MediaQueryList) {
+  moonReflection:T.Uniform<number>,takePortrait:ReturnType<typeof createPortraitRenderer>,reduced:MediaQueryList,
+  provisional=false) {
   const sandTrails=createSandTrails(aquarium.floor)
   const foot=new T.Vector3()
   const selector=document.querySelector<HTMLSelectElement>('#specimen-select')!
@@ -82,6 +83,9 @@ export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof c
     const position=(start+groundIndex/groundCount)%1
     return createSpecimen(kind,number,position,initialRests[groundIndex++])
   })
+  // During feeding, a fallback model may remain visible after storage recovers.
+  // Only confirm it if both its number and species match the saved roster.
+  const unconfirmed=new WeakSet(provisional ? specimens : [])
   let selected:Specimen|undefined
   function surfaceSwimmer() {
     return selected?.drift ? selected : specimens.find(specimen=>specimen.drift)
@@ -170,6 +174,10 @@ export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof c
     else select(specimens[0])
   }
   function reconcile(saved:Resident[],returningCrawler?:Crawl) {
+    for (const specimen of specimens) {
+      if (saved.some(r=>r.number===specimen.number && r.kind===specimen.kind)) unconfirmed.delete(specimen)
+    }
+    if (pendingRoster) feeding.refreshSpongeStatus()
     pendingRoster=undefined
     if (spacing && sameRoster(saved,spacing.saved)) return
     const interrupted=!!spacing
@@ -216,7 +224,7 @@ export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof c
       for (const specimen of added) specimen.dispose()
       pendingRoster=saved
       if (!plan) active.meal.returnToPatrol()
-      feeding.deferRoster()
+      feeding.refreshSpongeStatus(true)
       return
     }
     if (!plan) {
@@ -369,5 +377,10 @@ export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof c
     if (index>=0 && specimens[index]!==selected) select(specimens[index])
     wakeSelected()
   }
-  return {connect,roots,advance,tap,showPortrait,surfaceSwimmer,feeding,get selected(){return selected}}
+  return {connect,roots,specimens,advance,tap,showPortrait,surfaceSwimmer,feeding,
+    get selected(){return selected},
+    get observationLabel(){
+      if (!selected) return 'なし'
+      return unconfirmed.has(selected) ? selected.info.name+'（仮表示）' : selected.id+' '+selected.info.name
+    }}
 }

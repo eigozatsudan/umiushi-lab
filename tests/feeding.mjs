@@ -3,12 +3,11 @@ import {Group, Raycaster, Vector3} from 'three'
 import {createSpongeMeal,createSurfaceMeal,spongeSpot} from '../src/feeding.ts'
 import {createAquarium} from '../src/aquarium.ts'
 import {createSeaSlug} from '../src/seaSlug.ts'
-import {createGroundHeight} from '../src/ground.ts'
 import {createCrawl,spaceCrawlers,residentCrawlScale} from '../src/crawl.ts'
 import {canPassFeeder,findFeedingRoute,clearFeedingPath} from '../src/feedingRoute.ts'
 import {createSurfaceDrift,freeSurfaceOffset} from '../src/surfaceDrift.ts'
 
-const aquarium=createAquarium(), ground=createGroundHeight(aquarium.surfaces)
+const aquarium=createAquarium(), ground=aquarium.heightAt
 const tank=new Group()
 // Check every foot vertex against the rendered triangles on the steep right flank.
 {

@@ -21,7 +21,8 @@ function woodGrain() {
       ctx.lineWidth = .4+(i%5)*.22
       ctx.beginPath()
       for (let x=0; x<=512; x+=8) {
-        const grain = y+1.4*Math.sin(x/67+y*.16)+2.6*Math.sin(x/109+y*.07)
+        const knot = Math.exp(-(((x-322)/74)**2+((y-156)/17)**2))
+        const grain = y+1.4*Math.sin(x/67+y*.16)+2.6*Math.sin(x/109+y*.07)+1.9*(y-156)*knot
         if (x===0) ctx.moveTo(x,grain)
         else ctx.lineTo(x,grain)
       }
@@ -70,8 +71,22 @@ export function createRoom() {
   const walnut = matte(0x99795e)
   walnut.map = timber.map
   const cream = matte(0xece1cb), trim = matte(0xd4c6ac), charcoal = matte(0x403e37)
-  const plaster = matte(0xd4c7b3), sage = matte(0x89998b)
+  const plaster = matte(0xc5b9a6), sage = matte(0x89998b)
+  // Broad bounced light across the plaster, with darker floor and corner seams.
+  plaster.map=canvasMap(512,384,ctx=>{
+    const image=ctx.createImageData(512,384)
+    for (let i=0;i<512*384;i++) {
+      const u=(i%512)/512,v=Math.floor(i/512)/384
+      const edge=Math.min(u,1-u,v,1-v)
+      const light=175+67*Math.sin(Math.PI*u)*Math.sin(Math.PI*v)-53*Math.exp(-edge*20)
+      const tone=light+6*Math.sin(i*157.21+Math.sin(i*63))
+      image.data.set([tone*.95,tone,tone*1.02,255],4*i)
+    }
+    ctx.putImageData(image,0,0)
+  })
   const brass = matte(0xa78251)
+  brass.roughness=.32
+  brass.metalness=.32
   const unit = new T.BoxGeometry()
   const transform = new T.Object3D()
   // Batch fixed joinery on each wall so orbiting the room stays inexpensive.
@@ -121,11 +136,17 @@ export function createRoom() {
   // The tank base ends at y=-.32. A dark pad seats it on the oak cabinet.
   box(group,charcoal,0,-.36,0,9.13,.08,5.61)
   box(group,timber,0,-.53,0,9.64,.26,6.04)
+  box(group,walnut,0,-.695,0,9.51,.085,5.94)
   box(group,walnut,0,-2.52,0,9.30,3.72,5.72)
   box(group,charcoal,0,-4.74,0,8.70,.72,5.20)
   for (const side of [-1,1]) {
     for (let i=-1; i<=1; i++) {
       box(group,timber,i*3.07,-2.51,side*2.89,3.02,3.50,.08)
+      for (const inset of [-1,1]) {
+        box(group,walnut,i*3.07+inset*1.39,-2.51,side*2.93,.045,3.29,.026)
+        box(group,walnut,i*3.07,-2.51+inset*1.62,side*2.93,2.8,.05,.026)
+        box(group,brass,i*3.07+inset*.24,-1.04,side*2.95,.05,.11,.08)
+      }
       box(group,brass,i*3.07,-1.04,side*2.96,.62,.055,.065)
     }
   }
@@ -175,13 +196,20 @@ export function createRoom() {
 
   const covers = [0x5f7068,0xa46651,0xc9b58f,0x646f7d].map(matte)
   const clay = matte(0xb57f63)
+  clay.roughness=.31
   function shelf(parent:T.Group,x:number,y:number) {
     box(parent,walnut,x,y,.56,4.4,.15,1.08)
     for (let i=0; i<6; i++) {
       const h = .68+.24*Math.sin(2*i)
       box(parent,covers[i%4],x-1.54+i*.23,y+.08+h/2,.53,.19,h,.53,i===5 ? -.17 : 0)
+      if (i!==5) {
+        box(parent,brass,x-1.54+i*.23,y+h-.04,.80,.15,.023,.012)
+        box(parent,cream,x-1.54+i*.23,y+.26,.80,.11,.044,.012)
+      }
     }
     turned(parent,clay,x+1.13,y+.08,.53,[[.24,0],[.36,.18],[.39,.48],[.23,.68],[.14,.72],[.15,.82]])
+    turned(parent,sage,x+1.13,y+.08,.53,[[.36,.17],[.38,.29],[.394,.47],[.372,.52]])
+    turned(parent,cream,x+1.13,y+.08,.53,[[.38,.29],[.385,.32]])
   }
   shelf(back,2.7,3.37)
   shelf(front,-3.5,.4)
@@ -199,8 +227,20 @@ export function createRoom() {
   print(front,4,1.65)
 
   const shade = new T.MeshStandardMaterial({color:0xf3dfbe,emissive:0xffb566,side:T.DoubleSide,fog:false})
+  shade.map=canvasMap(256,128,ctx=>{
+    const wash=ctx.createLinearGradient(0,0,0,128)
+    wash.addColorStop(0,'#a59476')
+    wash.addColorStop(.45,'#fff9e7')
+    wash.addColorStop(1,'#c9ba98')
+    ctx.fillStyle=wash
+    ctx.fillRect(0,0,256,128)
+    ctx.fillStyle='rgba(92,62,39,.19)'
+    for (let x=0;x<256;x+=4) ctx.fillRect(x,0,1,128)
+  })
+  shade.emissiveMap=shade.map
   turned(back,walnut,5.9,floorY,.95,[[0,0],[.67,.03],[.61,.15],[.09,.24],[.07,5.18]])
   turned(back,shade,5.9,.02,.95,[[1.02,0],[.68,1.36],[.65,1.39]])
+  turned(back,brass,5.9,.02,.95,[[1.027,0],[1.017,.042]])
   const roomLight = new T.PointLight(0xffe3b3,24,18)
   group.add(roomLight)
   for (const [parent,materials] of batches) {

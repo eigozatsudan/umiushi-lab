@@ -2,13 +2,12 @@ import assert from 'node:assert/strict'
 import {Ray, Vector3} from 'three'
 import {createAquarium} from '../src/aquarium.ts'
 import {createCrawl} from '../src/crawl.ts'
-import {createGroundHeight} from '../src/ground.ts'
 import {createSeaSlug} from '../src/seaSlug.ts'
 
 const aquarium = createAquarium()
 const {slug, poseBody, settleOnGround} = createSeaSlug()
 const {advance, wake} = createCrawl(slug, aquarium)
-const heightAt = createGroundHeight(aquarium.surfaces)
+const heightAt = aquarium.heightAt
 const body = slug.children[0]
 const ray = new Ray(new Vector3(),new Vector3(0,-1,0))
 const vertex = new Vector3()

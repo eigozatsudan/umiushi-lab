@@ -41,10 +41,11 @@ export function createSnail(heightAt:(x:number,z:number)=>number) {
   group.add(createShell())
   for (const part of group.children) part.castShadow = part.receiveShadow = true
 
-  // A closed trail along the sand skirts the rock and turns by the tall blades.
+  // Stay in the sandy clearing between the two kelp beds, leaving room
+  // for the feelers around each turn even at the widest sway of the blades.
   const path = new T.CatmullRomCurve3([
-    [-3.58,.30],[-3.97,-.18],[-4.21,-.63],[-4.09,-1.10],[-3.84,-1.79],
-    [-4.13,-1.66],[-4.24,-.95],[-4.22,-.39],[-4.12,.42],[-3.69,.97],
+    [-3.75,-.12],[-3.82,-.44],[-3.98,-.62],[-4.15,-.57],
+    [-4.23,-.28],[-4.11,.03],[-3.90,.08],
   ].map(([x,z])=>new T.Vector3(x,0,z)),true)
   const length = path.getLength()
   const point = new T.Vector3(), forward = new T.Vector3(), up = new T.Vector3()

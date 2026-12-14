@@ -103,6 +103,7 @@ export function createRhinophore(species: Exclude<Species,'leaf'> = 'blue') {
     if (layer>=5 && layer<=7) color.multiplyScalar(.38)
     if (layer>=firstPlate && !crest) color.multiplyScalar(.54+.41*ridge)
     color.lerp(edge,y>.416 ? .91 : crest ? .61 : .25*ridge)
+    color.multiplyScalar(.58+.42*T.MathUtils.smoothstep(y,-.026,.064))
     colors.push(color.r,color.g,color.b)
   }
   shape.setAttribute('color',new T.Float32BufferAttribute(colors,3))
@@ -156,6 +157,7 @@ export function createGillPlume(stemColor = 0xe98337, tipColor = 0xffe7bd) {
       // A pale central rib and darker inner vanes remain visible in shadow.
       if (!arch) color.lerp(tipPigment,.38*Math.max(0,Math.cos(2*Math.PI*Math.floor(i/4)/6)))
       else color.multiplyScalar(.84+.16*along)
+      color.multiplyScalar(.55+.45*T.MathUtils.smoothstep(start.y+along*length,0,.16))
       colors.push(color.r,color.g,color.b)
     }
     part.setAttribute('color',new T.Float32BufferAttribute(colors,3))

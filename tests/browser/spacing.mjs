@@ -14,18 +14,28 @@ try {
   await page.evaluate(async()=>{
     const T=await import('/@id/three')
     const {createAquarium}=await import('/src/aquarium.ts')
-    const {createGroundHeight}=await import('/src/ground.ts')
+    const {pickVisible}=await import('/src/sightLines.ts')
     const {createSpecimenManager}=await import('/src/specimenManager.ts')
     const {defaultResidents}=await import('/src/populationStore.ts')
     const swimmers=[], tank=createAquarium(swimmers)
-    const ground=createGroundHeight(tank.surfaces)
+    const ground=tank.heightAt
     const random=Math.random
     Math.random=()=>.04
     const manager=createSpecimenManager(new T.Scene(),tank,ground,swimmers,defaultResidents(),new T.Uniform(0),
-      ()=>'',matchMedia('(prefers-reduced-motion: reduce)'))
+      ()=>'',matchMedia('(prefers-reduced-motion: reduce)'),true)
     Math.random=random
     manager.connect(()=>{},()=>{})
     window.manager=manager
+    window.initialLabel=manager.observationLabel
+    // The scene registers this group once, before either kind of food exists.
+    const targets=[...tank.surfaces,manager.feeding.food]
+    window.picksMeal=meal=>{
+      tank.tank.updateMatrixWorld(true)
+      // Aim off-centre to avoid the open pore in each sponge lobe.
+      const point=meal.food.children[0].localToWorld(new T.Vector3(.05,0,0))
+      const ray=new T.Raycaster(point.setY(5),new T.Vector3(0,-1,0))
+      return pickVisible(ray,targets)?.object.parent===meal.food
+    }
     manager.selected.crawl.resumeCrawl(1)
     for (let i=0;i<6;i++) manager.advance(.1)
     manager.selected.phase=2.65
@@ -38,8 +48,11 @@ try {
     window.before=pose()
     window.rock={object:tank.centerRock,point:tank.centerRock.position}
     document.querySelector('#feed-menu').open=true
-    document.querySelector('[aria-label="アオウミウシを1匹増やす"]').click()
   })
+  await page.waitForFunction(()=>!document.querySelector('[aria-label="アオウミウシを1匹増やす"]').disabled)
+  // A matching roster still confirms the numbers, without replacing any models.
+  assert.deepEqual(await page.evaluate(()=>[initialLabel,manager.observationLabel]),['アオウミウシ（仮表示）','#001 アオウミウシ'])
+  await page.evaluate(()=>document.querySelector('[aria-label="アオウミウシを1匹増やす"]').click())
   await page.waitForFunction(()=>document.querySelector('#population-notice').textContent.includes('間隔'))
   const motion=await page.evaluate(()=>{
     manager.advance(1/60)
@@ -57,7 +70,7 @@ try {
   }),false)
   assert.equal(await page.evaluate(()=>{
     document.querySelector('#float-prey').click()
-    return !!manager.feeding.jelly
+    return picksMeal(manager.feeding.jelly.meal)
   }),true)
   await page.evaluate(()=>{
     for (let i=0;i<600 && manager.roots.length<10;i++) manager.advance(.1)
@@ -97,7 +110,10 @@ try {
   assert.equal(await page.evaluate(()=>{
     document.querySelector('#feed-menu').open=true
     manager.feeding.handleTap(rock)
-    return !!manager.feeding.sponge
+    const {meal}=manager.feeding.sponge
+    const placed=picksMeal(meal)
+    manager.feeding.cancelSponge()
+    return placed && !picksMeal(meal)
   }),true)
 } finally {
   await browser?.close()

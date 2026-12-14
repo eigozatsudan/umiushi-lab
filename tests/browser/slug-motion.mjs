@@ -15,12 +15,11 @@ try {
     const result=await page.evaluate(async()=>{
       const T=await import('/@id/three')
       const {createAquarium}=await import('/src/aquarium.ts')
-      const {createGroundHeight}=await import('/src/ground.ts')
       const {createSpecimenManager}=await import('/src/specimenManager.ts')
       const residents=[{kind:'blue',number:1},{kind:'blue',number:2}]
       localStorage.setItem('umiushi-population-v1',JSON.stringify(residents))
       const swimmers=[],tank=createAquarium(swimmers)
-      const manager=createSpecimenManager(new T.Scene(),tank,createGroundHeight(tank.surfaces),swimmers,
+      const manager=createSpecimenManager(new T.Scene(),tank,tank.heightAt,swimmers,
         residents,new T.Uniform(0),()=>'',matchMedia('(prefers-reduced-motion: reduce)'))
       manager.connect(()=>{},()=>{})
       const selector=document.querySelector('#specimen-select')

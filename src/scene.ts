@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {createGroundHeight} from './ground'
+import {shadeSand} from './substrate'
 import {onTankTap} from './tankTap'
 import {pickVisible} from './sightLines'
 import type {CaptureObservation} from './observationJournal'
@@ -22,11 +22,11 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
   const surfaceSwimmers:T.Group[]=[]
   const aquarium=createAquarium(surfaceSwimmers)
   const lighting=createLightingController(scene,renderer,aquarium,viewport,mobile)
-  const {tank,particles}=aquarium
+  const {tank,particles,heightAt}=aquarium
   for (const surface of aquarium.surfaces) surface.receiveShadow = true
   for (const rock of [aquarium.centerRock,aquarium.leftRock,aquarium.rightRock]) rock.castShadow = true
   for (const clump of aquarium.seaweed.group.children) clump.castShadow = clump.receiveShadow = true
-  const heightAt=createGroundHeight(aquarium.surfaces)
+  shadeSand(aquarium.floor,heightAt)
   const snail=createSnail(heightAt)
   tank.add(snail.group)
   const compactLayout=matchMedia('(max-width: 780px), (orientation: landscape) and (max-width: 1024px) and (max-height: 520px)')
@@ -45,9 +45,13 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
   compactLayout.addEventListener('change',placeObservationControls)
 
   const reduced=matchMedia('(prefers-reduced-motion: reduce)')
-  const residents=await readPopulation().catch(error=>error instanceof InvalidPopulationError ? defaultResidents() : initialResidents())
+  let provisional=false
+  const residents=await readPopulation().catch(error=>{
+    provisional=true
+    return error instanceof InvalidPopulationError ? defaultResidents() : initialResidents()
+  })
   const manager=createSpecimenManager(scene,aquarium,heightAt,surfaceSwimmers,residents,
-    lighting.moonReflection,lighting.takePortrait,reduced)
+    lighting.moonReflection,lighting.takePortrait,reduced,provisional)
   scene.add(tank,...manager.roots,lighting.room.group)
   function updatePixelRatio() {
     const ratio=Math.min(devicePixelRatio,mobile.matches ? 1.5 : 2)
@@ -60,7 +64,8 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
   const {camera,waterBounds}=view
 
   function renderView(time:number) {
-    lighting.prepareView(camera,time)
+    aquarium.seaweed.setDetail(camera)
+    lighting.prepareView(camera,time,manager.specimens,snail.group,manager.feeding.food)
     view.updateMarker(time)
     renderer.render(scene,camera)
     if (onFirstFrame && !renderer.getContext().isContextLost()) {
@@ -79,7 +84,7 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
   ripple.className='tap-ripple'
   canvas.after(ripple)
   const picker=new T.Raycaster()
-  const scenery = [...aquarium.surfaces,aquarium.seaweed.group,snail.group]
+  const scenery = [...aquarium.surfaces,aquarium.seaweed.group,snail.group,manager.feeding.food]
   onTankTap(canvas,(x,y)=>{
     const rect=canvas.getBoundingClientRect()
     picker.setFromCamera(new T.Vector2((x-rect.left)/rect.width*2-1,1-(y-rect.top)/rect.height*2),camera)
@@ -111,7 +116,6 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
       aquarium.seaweed.advance(seconds)
       lighting.advance(seconds)
       aquarium.waterSurface.material.uniforms.phase.value+=seconds*.54
-      particles.position.y=.065*Math.sin(time*.0005)
     }
     renderView(time)
   }
@@ -140,10 +144,9 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
   return ()=>{
     if (renderer.getContext().isContextLost()) throw new Error('WebGL context lost')
     renderView(performance.now())
-    const {selected}=manager
     return {
       view:view.mode,
-      specimen:selected ? selected.id+' '+selected.info.name : 'なし',
+      specimen:manager.observationLabel,
       lighting:lighting.label,time:Date.now(),
     }
   }

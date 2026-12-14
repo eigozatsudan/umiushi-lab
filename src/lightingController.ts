@@ -4,11 +4,11 @@ import {createPortraitRenderer} from './portrait'
 import {createRoom} from './room'
 import {createBedCaustics, createWaterLight} from './waterLight'
 import {lightingForHour, lightingPresets} from './lighting'
+import {createContactShade} from './contactShade'
+import type {Specimen} from './specimenManager'
 
 export function createLightingController(scene:T.Scene,renderer:T.WebGLRenderer,
   aquarium:ReturnType<typeof createAquarium>,viewport:HTMLElement,mobile:MediaQueryList) {
-  const fog = new T.FogExp2(0xffffff)
-  scene.fog = fog
   const ambient = new T.HemisphereLight()
   const light = new T.DirectionalLight()
   const waterLight = createWaterLight(mobile.matches)
@@ -29,7 +29,9 @@ export function createLightingController(scene:T.Scene,renderer:T.WebGLRenderer,
     return button
   })
   const room = createRoom()
-  const bedCaustics=createBedCaustics(aquarium.surfaces,waterLight.map!)
+  const shade=createContactShade()
+  const water=createBedCaustics(aquarium.surfaces,waterLight.map!,shade.map)
+  water.immerse(aquarium.seaweed.group)
   const roomBackground = new T.Color()
   const inspectionLight = new T.PointLight(0xffe6b8,0,2.2)
   const tapHint = document.getElementById('tap-hint')!
@@ -57,12 +59,13 @@ export function createLightingController(scene:T.Scene,renderer:T.WebGLRenderer,
       light.position.set(-3,8,4)
       waterLight.position.set(-2.4,8.2,-2.1)
     }
-    fog.color.setHex(preset.fog)
-    fog.density = preset.density
+    water.tint.value.setHex(preset.fog)
+    water.density.value=preset.density
     room.setLighting(mode)
+    aquarium.setWaterColor(mode)
     aquarium.waterSurface.material.uniforms.tint.value.setHex(preset.water)
     aquarium.waterSurface.material.uniforms.nightGlass.value=mode==='night' ? 1 : 0
-    bedCaustics.strength.value=preset.caustics
+    water.strength.value=preset.caustics
     roomBackground.setHex(preset.room)
     viewport.classList.toggle('night', mode==='night')
     tapHint.textContent = mode==='night' ? 'タップで照らす・起こす' : 'タップで起こす'
@@ -71,7 +74,13 @@ export function createLightingController(scene:T.Scene,renderer:T.WebGLRenderer,
   }
   applyLighting()
   scene.add(ambient,light,waterLight,waterLight.target,inspectionLight)
-  const takePortrait = createPortraitRenderer(renderer,[ambient,light,waterLight])
+  const portrait = createPortraitRenderer(renderer,[ambient,light,waterLight])
+  function takePortrait(...args:Parameters<typeof portrait>) {
+    water.immerse(args[0])
+    water.active.value=false
+    try { return portrait(...args) }
+    finally { water.active.value=true }
+  }
   // Keep the specimen portraits in daylight while the tank follows local time at startup.
   lighting.value = lightingForHour(new Date().getHours())
   applyLighting()
@@ -98,7 +107,11 @@ export function createLightingController(scene:T.Scene,renderer:T.WebGLRenderer,
       }
     }
   }
-  function prepareView(camera:T.Camera,time:number) {
+  function prepareView(camera:T.Camera,time:number,residents:readonly Specimen[],snail:T.Group,food:T.Group) {
+    for (const resident of residents) water.immerse(resident.slug)
+    for (const meal of food.children) water.immerse(meal)
+    water.immerse(snail)
+    shade.update(residents,snail,aquarium.heightAt)
     inspectionLight.intensity=2.4*T.MathUtils.clamp((lightUntil-time)/1000,0,1)
     moonReflection.value=lighting.value==='night' ? 1 : 0
     room.updateView(camera)
@@ -108,5 +121,5 @@ export function createLightingController(scene:T.Scene,renderer:T.WebGLRenderer,
     lighting.disabled=false
   }
   return {room,moonReflection,takePortrait,illuminate,prepareView,enable,
-    advance:bedCaustics.advance,get label(){return lighting.selectedOptions[0].text}}
+    advance:water.advance,get label(){return lighting.selectedOptions[0].text}}
 }

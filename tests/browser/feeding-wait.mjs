@@ -13,12 +13,11 @@ try {
   await page.evaluate(async()=>{
     const T=await import('/@id/three')
     const {createAquarium}=await import('/src/aquarium.ts')
-    const {createGroundHeight}=await import('/src/ground.ts')
     const {createSpecimenManager}=await import('/src/specimenManager.ts')
     const residents=Array.from({length:10},(_,i)=>({kind:'blue',number:i+1}))
     localStorage.setItem('umiushi-population-v1',JSON.stringify(residents))
     const swimmers=[], tank=createAquarium(swimmers)
-    window.manager=createSpecimenManager(new T.Scene(),tank,createGroundHeight(tank.surfaces),swimmers,
+    window.manager=createSpecimenManager(new T.Scene(),tank,tank.heightAt,swimmers,
       residents,new T.Uniform(0),()=>'',matchMedia('(prefers-reduced-motion: reduce)'))
     manager.connect(()=>{},()=>{})
     window.rock={object:tank.centerRock,point:tank.centerRock.position}
@@ -68,11 +67,10 @@ try {
   const placed=await page.evaluate(async()=>{
     const T=await import('/@id/three')
     const {createAquarium}=await import('/src/aquarium.ts')
-    const {createGroundHeight}=await import('/src/ground.ts')
     const {createSpecimenManager}=await import('/src/specimenManager.ts')
     const residents=Array.from({length:12},(_,i)=>({kind:'blue',number:i+1}))
     localStorage.setItem('umiushi-population-v1',JSON.stringify(residents))
-    const swimmers=[],tank=createAquarium(swimmers),ground=createGroundHeight(tank.surfaces)
+    const swimmers=[],tank=createAquarium(swimmers),ground=tank.heightAt
     const random=Math.random
     Math.random=()=>.04
     const manager=createSpecimenManager(new T.Scene(),tank,ground,swimmers,residents,new T.Uniform(0),
@@ -89,6 +87,41 @@ try {
   })
   assert(placed.waiting)
   assert(placed.samples>0 && placed.samples<=placed.vertices,'Discarded placements generated detailed meshes')
+
+  // Undo a pending addition while the eater is still away from the patrol.
+  await page.reload()
+  await page.evaluate(async()=>{
+    const T=await import('/@id/three')
+    const {createAquarium}=await import('/src/aquarium.ts')
+    const {createSpecimenManager}=await import('/src/specimenManager.ts')
+    const {defaultResidents}=await import('/src/populationStore.ts')
+    const residents=defaultResidents()
+    localStorage.setItem('umiushi-population-v1',JSON.stringify(residents))
+    const swimmers=[],tank=createAquarium(swimmers)
+    const random=Math.random
+    Math.random=()=>.04
+    window.manager=createSpecimenManager(new T.Scene(),tank,tank.heightAt,swimmers,residents,new T.Uniform(0),
+      ()=>'',matchMedia('(prefers-reduced-motion: reduce)'))
+    Math.random=random
+    manager.connect(()=>{},()=>{})
+    document.querySelector('[data-rock=centerRock]').click()
+    manager.advance(.1)
+  })
+  const add='[aria-label="アンナウミウシを1匹増やす"]'
+  const remove='[aria-label="アンナウミウシを1匹減らす"]'
+  await page.waitForFunction(selector=>!document.querySelector(selector).disabled,add)
+  assert.equal(await page.evaluate(()=>manager.feeding.sponge.meal.onPatrol),false)
+  await page.evaluate(selector=>document.querySelector(selector).click(),add)
+  await page.waitForFunction(()=>document.querySelector('#population-notice').textContent.includes('巡回路'))
+  await page.evaluate(()=>document.querySelector('#wake').click())
+  assert.match(await page.locator('#wake-status').textContent(),/新しい構成/)
+  await page.evaluate(selector=>document.querySelector(selector).click(),remove)
+  await page.waitForFunction(()=>document.querySelector('#population-notice').textContent==='')
+  const resumed=await page.locator('#sponge-status').textContent()
+  assert.match(resumed,/#001.*向かっています/)
+  assert.equal(await page.locator('#wake-status').textContent(),resumed)
+  await page.evaluate(()=>document.querySelector('#wake').click())
+  assert.equal(await page.locator('#wake-status').textContent(),resumed)
 } finally {
   await browser?.close()
   await server.close()

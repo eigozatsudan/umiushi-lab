@@ -155,7 +155,7 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
   if (skirt) for (const phase of rimPhases) addPose(phase,'rim')
   const body = new T.Mesh(geometry, new T.MeshStandardMaterial({
     ...createMantleSkin(variant,species), bumpScale:skirt ? .009 : .0045,
-    roughnessMap:mantleRoughness, side:T.DoubleSide,
+    roughness:surface ? .76 : leaf ? 1.17 : dancer ? .90 : .97, roughnessMap:mantleRoughness, side:T.DoubleSide,
   }))
   slug.add(body)
   const appendages: T.Group[] = []
@@ -519,8 +519,8 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
   const biteDirection=new T.Vector3(), forward=new T.Vector3(1,0,0)
   const middleRing=rings/2*(slices+1)
   const footRadius=Math.abs(rest.getZ(middleRing+3*slices/8)-rest.getZ(middleRing+5*slices/8))/2
-  function footPosition(target:T.Vector3) {
-    return slug.localToWorld(body.getVertexPosition(middleRing+slices/2,target))
+  function footPosition(target:T.Vector3,t=.5) {
+    return slug.localToWorld(body.getVertexPosition(Math.round(rings*t)*(slices+1)+slices/2,target))
   }
   function mouthPosition(target:T.Vector3) {
     return slug.localToWorld(body.getVertexPosition(rings*(slices+1),target))

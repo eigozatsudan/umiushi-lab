@@ -44,8 +44,27 @@ try {
   const page=await context.newPage()
   const errors=[]
   page.on('pageerror',error=>errors.push(error.message))
+  // A temporary population failure must not stop the journal or assign its
+  // fallback animals' numbers to permanent cards.
+  await page.addInitScript(()=>{
+    const open=indexedDB.open.bind(indexedDB)
+    indexedDB.open=(name,...args)=>{
+      if (name==='umiushi-population') throw new DOMException('Read failed','UnknownError')
+      return open(name,...args)
+    }
+  })
   await page.goto(url)
   await page.locator('#tank-status').waitFor({state:'detached',timeout:90000})
+  await page.locator('.population summary').click()
+  const retry=page.locator('#population-retry')
+  await retry.waitFor()
+  await page.locator('#capture').click()
+  const cards=page.locator('#observation-cards figcaption')
+  await cards.first().waitFor()
+  assert.match(await cards.first().textContent(),/アオウミウシ（仮表示）/)
+  assert.doesNotMatch(await cards.first().textContent(),/#\d+/)
+  await page.evaluate(()=>{delete indexedDB.open})
+  await retry.click()
   const recover=page.locator('#population-recover')
   await recover.waitFor()
   assert.equal(await page.locator('#population-count').textContent(),'9')
@@ -109,8 +128,9 @@ try {
   await page.evaluate(()=>loss.restoreContext())
   await page.waitForFunction(()=>document.querySelector('.online').textContent.includes('ONLINE'))
   await page.locator('#capture').click()
-  await page.locator('#observation-cards figure').waitFor()
-  assert.match(await page.locator('figcaption').textContent(),/#038.*夕暮れ/)
+  await cards.nth(1).waitFor()
+  assert.match(await cards.first().textContent(),/#038.*夕暮れ/)
+  assert.match(await cards.last().textContent(),/アオウミウシ（仮表示）/)
   assert.deepEqual(errors,[])
 } finally {
   await browser?.close()

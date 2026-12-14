@@ -11,17 +11,39 @@ type SurfaceMeal=NonNullable<ReturnType<typeof createSurfaceMeal>>
 export function createFeedingController(aquarium:ReturnType<typeof createAquarium>,heightAt:ReturnType<typeof createGroundHeight>,
   specimens:Specimen[],groundResidents:T.Group[],surfaceSwimmers:T.Group[],
   surfaceSwimmer:()=>Specimen|undefined,select:(specimen:Specimen)=>void,selected:()=>Specimen|undefined) {
-  const {tank}=aquarium
+  // Keep the tap target stable as meals are placed, replaced and eaten.
+  const food=new T.Group()
+  aquarium.tank.add(food)
   let sponge:{eater:Specimen, meal:SpongeMeal, point:T.Vector3, retryIn:number}|undefined
   let jelly:{eater:Specimen, meal:SurfaceMeal}|undefined
   let adjusting=false
   const feedMenu=document.querySelector<HTMLDetailsElement>('#feed-menu')!
   const spongeStatus=document.getElementById('sponge-status')!
+  const wakeStatus=document.getElementById('wake-status')!
   const preyStatus=document.getElementById('prey-status')!
   const spongeHint=document.getElementById('sponge-hint')!
   const rockButtons=Array.from(feedMenu.querySelectorAll<HTMLButtonElement>('[data-rock]'))
   const floatPrey=document.querySelector<HTMLButtonElement>('#float-prey')!
   const feedingRocks=[aquarium.leftRock,aquarium.centerRock,aquarium.rightRock]
+  function refreshSpongeStatus(deferred=false) {
+    if (!sponge) return
+    const {eater,meal}=sponge
+    const previous=spongeStatus.textContent
+    const messages={
+      approaching:' アオウミウシがカイメンに向かっています。',
+      eating:' がカイメンを食べています。',
+      retrying:' はいったん元の道に戻ります。',
+      returning:' が食べ終えて、元の道に戻っています。',
+      unreachable:' の口が届かなかったため、給餌を終了しました。別の場所にカイメンを置けます。',
+      finished:' がいつもの道に戻りました。',
+    }
+    spongeStatus.textContent=deferred ? eater.id+' が巡回路に戻ってから、新しい構成を水槽に反映します。'
+      : adjusting ? '個体が間隔を空けている間、カイメンの給餌を一時停止しています。'
+      : eater.id+(meal.stage==='approaching' && meal.waiting ? ' はカイメンへの通り道が空くのを待っています。' : messages[meal.stage])
+    // The wake button briefly echoes the selected animal's feeding status.
+    if (previous && wakeStatus.textContent===previous) wakeStatus.textContent=spongeStatus.textContent
+  }
+
   function refreshFood() {
     const hasBlue=specimens.some(specimen=>specimen.kind==='blue')
     for (const button of rockButtons) button.disabled=adjusting || !hasBlue || (!!sponge && !sponge.meal.waiting)
@@ -42,11 +64,8 @@ export function createFeedingController(aquarium:ReturnType<typeof createAquariu
         else jelly=undefined
       }
     }
-    if (sponge && spacing!==adjusting) {
-      spongeStatus.textContent=spacing ? '個体が間隔を空けている間、カイメンの給餌を一時停止しています。'
-        : sponge.eater.id+(sponge.meal.waiting ? ' は通り道が空くのを待っています。' : ' がカイメンに向かっています。')
-    }
     adjusting=spacing
+    refreshSpongeStatus()
     refreshFood()
   }
 
@@ -61,7 +80,7 @@ export function createFeedingController(aquarium:ReturnType<typeof createAquariu
     const next=blueByDistance(point).find(candidate=>meal.tryEater(candidate.slug))
     if (!next) return
     sponge.eater=next
-    spongeStatus.textContent=next.id+' アオウミウシがカイメンに向かっています。'
+    refreshSpongeStatus()
     refreshFood()
     if (selected()===eater) select(next)
   }
@@ -82,11 +101,11 @@ export function createFeedingController(aquarium:ReturnType<typeof createAquariu
     }
     const meal=createSpongeMeal(eater.slug,point,heightAt,groundResidents,canopies)
     sponge={eater,meal,point,retryIn:.5}
-    tank.add(meal.food)
+    food.add(meal.food)
     feedMenu.open=false
     refreshFood()
     select(eater)
-    spongeStatus.textContent=eater.id+(meal.waiting ? ' はカイメンへの通り道が空くのを待っています。' : ' アオウミウシがカイメンに向かっています。')
+    refreshSpongeStatus()
   }
   for (const button of rockButtons) {
     const rock=aquarium[button.dataset.rock as 'leftRock'|'centerRock'|'rightRock']
@@ -115,7 +134,7 @@ export function createFeedingController(aquarium:ReturnType<typeof createAquariu
       return
     }
     jelly={eater,meal}
-    tank.add(meal.food)
+    food.add(meal.food)
     feedMenu.open=false
     refreshFood()
     select(eater)
@@ -137,9 +156,6 @@ export function createFeedingController(aquarium:ReturnType<typeof createAquariu
   function statusFor(specimen:Specimen) {
     if (sponge?.eater===specimen) return spongeStatus.textContent
     if (jelly?.eater===specimen) return preyStatus.textContent
-  }
-  function deferRoster() {
-    if (sponge) spongeStatus.textContent=sponge.eater.id+' が巡回路に戻ってから、新しい構成を水槽に反映します。'
   }
   function cancelSponge() {
     sponge?.meal.dispose()
@@ -163,25 +179,16 @@ export function createFeedingController(aquarium:ReturnType<typeof createAquariu
 
   // The mouth position is only available after fitting the body to the ground.
   function graze(specimen:Specimen,grazing:SpongeMeal,seconds:number,priorGround:SpongeMeal['stage'],wasWaiting:boolean) {
-    if (wasWaiting!==grazing.waiting) {
-      refreshFood()
-      spongeStatus.textContent=specimen.id+(grazing.waiting ? ' は通り道が空くのを待っています。' : ' がカイメンに向かっています。')
-    }
     grazing.graze(seconds,specimen.mouthPosition,specimen.poseBite)
-    if (priorGround!==grazing.stage) {
-      if (grazing.stage==='eating') spongeStatus.textContent=specimen.id+' がカイメンを食べています。'
-      if (grazing.stage==='retrying') spongeStatus.textContent=specimen.id+' はいったん元の道に戻ります。'
-      if (grazing.stage==='returning') spongeStatus.textContent=specimen.id+' が食べ終えて、元の道に戻っています。'
+    if (wasWaiting!==grazing.waiting || priorGround!==grazing.stage) {
+      refreshSpongeStatus()
       if (grazing.stage==='finished' || grazing.stage==='unreachable') {
         grazing.dispose()
         sponge=undefined
-        refreshFood()
-        spongeStatus.textContent=grazing.stage==='unreachable'
-          ? specimen.id+' の口が届かなかったため、給餌を終了しました。別の場所にカイメンを置けます。'
-          : specimen.id+' がいつもの道に戻りました。'
       }
+      refreshFood()
     }
   }
-  return {updateRoster,handleTap,statusFor,deferRoster,cancelSponge,reconsiderSponge,advanceJelly,graze,
+  return {food,updateRoster,handleTap,statusFor,refreshSpongeStatus,cancelSponge,reconsiderSponge,advanceJelly,graze,
     get sponge(){return sponge},get jelly(){return jelly}}
 }

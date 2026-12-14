@@ -1,57 +1,145 @@
 import * as T from 'three'
 
+// A small linear environment map of the window, surface and blue water.
+// Sample it only for the wet film on the mantle, leaving the pigments intact.
+function waterReflections() {
+  const width=128,height=64
+  const data=new Uint8Array(width*height*4)
+  for (let j=0;j<height;j++) for (let i=0;i<width;i++) {
+    const u=(i+.5)/width, v=(j+.5)/height
+    const sky=T.MathUtils.smoothstep(v,.52,.92)
+    const window=Math.exp(-((u-.32)**2*95+(v-.74)**2*120))
+    const bars=(Math.abs(u-.32)<.004 || Math.abs(v-.74)<.009) ? .31 : 1
+    const sheen=window*bars*(.82+.18*Math.cos(94*u+8*Math.sin(v*28)))
+    const k=4*(j*width+i)
+    data[k]=6+28*sky+216*sheen
+    data[k+1]=14+59*sky+180*sheen
+    data[k+2]=23+66*sky+157*sheen
+    data[k+3]=255
+  }
+  const map=new T.DataTexture(data,width,height)
+  map.wrapS=T.RepeatWrapping
+  map.magFilter=map.minFilter=T.LinearFilter
+  map.needsUpdate=true
+  return map
+}
+const reflectionMap=waterReflections()
+
 export function addSkinReflections(material:T.MeshStandardMaterial, moonlight:T.Uniform<number>) {
   material.onBeforeCompile=shader=>{
     shader.uniforms.moonReflection=moonlight
-    shader.fragmentShader='uniform float moonReflection;\n'+shader.fragmentShader.replace(
+    shader.uniforms.waterReflections={value:reflectionMap}
+    shader.fragmentShader='uniform float moonReflection;\nuniform sampler2D waterReflections;\n'+shader.fragmentShader.replace(
       '#include <opaque_fragment>',
       `vec3 eyeDirection = normalize(vViewPosition);
        float grazing = 1.0 - saturate(dot(normal, eyeDirection));
        vec3 moon = mat3(viewMatrix) * normalize(vec3(-0.35, 0.8, -0.5));
        float rim = pow(grazing, 1.65) * smoothstep(-0.45, 0.55, dot(normal, moon));
-       outgoingLight += moonReflection * rim * vec3(0.18, 0.34, 0.48);
-       #if defined(USE_ROUGHNESSMAP) && NUM_DIR_LIGHTS > 0
-         // A soft reflection from the window rolls across the mantle as the eye moves.
-         vec3 windowDir = mat3(viewMatrix) * normalize(vec3(-0.55,0.80,-0.45));
-         float alignment = saturate(dot(normal,normalize(windowDir+eyeDirection)));
-         float softness = smoothstep(.18,.43,roughnessFactor);
-         float sheen = pow(alignment,mix(110.0,10.0,softness))*mix(.16,.065,softness);
-         outgoingLight += (1.0-moonReflection)*directionalLights[0].color*sheen*smoothstep(0.0,.45,dot(normal,windowDir));
+       outgoingLight += moonReflection * rim * vec3(0.10, 0.22, 0.35);
+       #if NUM_DIR_LIGHTS > 0
+         vec3 sun = directionalLights[0].direction;
+         float backlight = saturate(.32-.68*dot(normal,sun));
+         vec3 tissue = sqrt(diffuseColor.rgb)*directionalLights[0].color;
+         #ifdef USE_ROUGHNESSMAP
+           // Backlight through the thin lateral folds, with a diffuse band
+           // just inside the lip. Keep depth writing and the opaque silhouette.
+           float lip = pow(abs(sin(6.283185*vRoughnessMapUv.y)),6.0);
+           outgoingLight += tissue*(.024+.29*lip)*backlight*vec3(1.0,.82,.69);
+           vec3 ray = inverseTransformDirection(reflect(-eyeDirection,normal),viewMatrix);
+           vec2 uv = vec2(.5+atan(ray.z,ray.x)/6.283185,.5+.5*ray.y);
+           float film = 1.0-smoothstep(.17,.53,roughnessFactor);
+           vec3 environment = texture2D(waterReflections,uv).rgb;
+           outgoingLight += environment*(.028+.16*film+.19*grazing*grazing)*(1.0-.68*moonReflection);
+           vec3 windowDir = mat3(viewMatrix)*normalize(vec3(-.55,.80,-.45));
+           float alignment = saturate(dot(normal,normalize(windowDir+eyeDirection)));
+           float sheen = pow(alignment,mix(15.0,100.0,film))*(.06+.11*film);
+           outgoingLight += (1.0-moonReflection)*directionalLights[0].color*sheen*saturate(dot(normal,windowDir));
+         #else
+           outgoingLight += tissue*backlight*(.03+.10*grazing);
+         #endif
        #endif
        #include <opaque_fragment>`)
   }
 }
 
-export function createBedCaustics(surfaces:T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>[], pattern:T.Texture) {
+// Distance from a submerged fragment to the eye or the first pane / water
+// surface, whichever is closer. Air outside the tank never adds turbidity.
+const waterPath=`
+  vec3 sight = cameraPosition-waterPosition;
+  float distanceToEye = length(sight);
+  vec3 directionToEye = sight/max(distanceToEye,.00001);
+  vec3 boundary = mix(vec3(-4.5,0.,-2.75),vec3(4.5,3.37,2.75),step(vec3(0.),directionToEye));
+  vec3 travel = abs(boundary-waterPosition)/max(abs(directionToEye),vec3(.00001));
+  float path = min(distanceToEye,min(travel.x,min(travel.y,travel.z)));
+  // Red light attenuates first. The blue-green veil is a separate contribution.
+  vec3 transmission = exp(-vec3(.093,.040,.025)*path);
+  float scatter = 1.-exp(-waterDensity*path);
+  outgoingLight = outgoingLight*transmission + waterTint*scatter;
+`
+
+export function createBedCaustics(surfaces:T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>[], pattern:T.Texture, shade?:T.Texture) {
   const strength=new T.Uniform(0)
   const drift=new T.Uniform(new T.Vector2())
+  const tint=new T.Uniform(new T.Color())
+  const density=new T.Uniform(0)
+  const active=new T.Uniform(true)
+  const immersed=new WeakSet<T.Object3D>()
+  const coated=new WeakSet<T.MeshStandardMaterial>()
   let phase=0
-  for (const material of new Set(surfaces.map(surface=>surface.material))) {
-    material.onBeforeCompile=shader=>{
-      shader.uniforms.causticMap={value:pattern}
-      shader.uniforms.causticStrength=strength
-      shader.uniforms.causticDrift=drift
-      shader.vertexShader='varying vec3 bedPosition;\n'+shader.vertexShader.replace('#include <begin_vertex>',
-        '#include <begin_vertex>\n bedPosition = (modelMatrix * vec4(transformed,1.0)).xyz;')
-      shader.fragmentShader=`varying vec3 bedPosition;
-        uniform sampler2D causticMap;
-        uniform float causticStrength;
-        uniform vec2 causticDrift;
-        `+shader.fragmentShader.replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
-          if (causticStrength>0.0) {
-            float windowSide = 1.0-smoothstep(-2.7,2.2,bedPosition.x+.48*bedPosition.z);
-            vec2 uv = (bedPosition.xz-.32*bedPosition.y)*vec2(.20,.25)+causticDrift;
-            float crest = smoothstep(.80,.94,texture2D(causticMap,uv).r);
-            reflectedLight.directDiffuse *= 1.0+causticStrength*windowSide*(crest-.20);
-          }`)
-    }
+  function immerse(root:T.Object3D,bed=false) {
+    if (immersed.has(root)) return
+    immersed.add(root)
+    root.traverse(part=>{
+      if (!(part instanceof T.Mesh) || !(part.material instanceof T.MeshStandardMaterial)) return
+      const material=part.material
+      if (coated.has(material)) return
+      coated.add(material)
+      const prior=material.onBeforeCompile
+      const key=material.customProgramCacheKey()
+      material.customProgramCacheKey=()=>key+'|submerged|'+bed
+      material.onBeforeCompile=(shader,renderer)=>{
+        prior.call(material,shader,renderer)
+        shader.uniforms.causticMap={value:pattern}
+        shader.uniforms.causticStrength=strength
+        shader.uniforms.causticDrift=drift
+        shader.uniforms.waterTint=tint
+        shader.uniforms.waterDensity=density
+        shader.uniforms.underWater=active
+        if (bed && shade) shader.uniforms.footShade={value:shade}
+        shader.vertexShader='varying vec3 waterPosition;\n'+shader.vertexShader.replace('#include <project_vertex>',
+          '#include <project_vertex>\n waterPosition = (modelMatrix * vec4(transformed,1.0)).xyz;')
+        shader.fragmentShader=`varying vec3 waterPosition;
+          uniform sampler2D causticMap;
+          uniform float causticStrength,waterDensity;
+          uniform vec3 waterTint;
+          uniform bool underWater;
+          uniform vec2 causticDrift;
+          ${bed && shade ? 'uniform sampler2D footShade;' : ''}
+          `+shader.fragmentShader.replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
+            if (underWater && causticStrength>0.0) {
+              float windowSide = 1.0-.42*smoothstep(-2.7,2.2,waterPosition.x+.48*waterPosition.z);
+              vec2 uv = (waterPosition.xz-.32*waterPosition.y)*vec2(.23,.31);
+              vec2 swell = sin(uv.yx*vec2(13.,18.)-causticDrift*31.+uv*6.);
+              float crest = smoothstep(.78,.94,texture2D(causticMap,uv+causticDrift+.014*swell).r);
+              float focus = crest*(.89+.26*swell.x+.14*swell.y);
+              float gain = causticStrength*windowSide*${bed ? '.87' : '.35'};
+              reflectedLight.directDiffuse *= 1.0+gain*(focus*vec3(.95,1.12,1.16)-.21);
+            }`).replace('#include <opaque_fragment>',`
+            if (underWater) {
+              ${bed && shade ? 'outgoingLight *= 1.0-.72*texture2D(footShade,waterPosition.xz/vec2(9.,5.5)+.5).r;' : ''}
+              ${waterPath}
+            }
+            #include <opaque_fragment>`)
+      }
+    })
   }
+  for (const surface of surfaces) immerse(surface,true)
   function advance(seconds:number) {
     if (!strength.value) return
     phase=(phase+.17*seconds)%(2*Math.PI)
     drift.value.set(.065*Math.sin(phase),.033*Math.sin(2*phase))
   }
-  return {strength,advance}
+  return {strength,advance,tint,density,active,immerse}
 }
 
 export function createWaterLight(mobile: boolean) {

@@ -60,6 +60,9 @@ try {
     const residents=[]
     setupPopulationEditor(residents,()=>undefined,saved=>residents.splice(0,residents.length,...saved))
     document.querySelector('.population').open=true
+  })
+  await page.waitForFunction(()=>document.querySelector('#population-editor button:enabled'))
+  await page.evaluate(()=>{
     const plus=document.querySelector('#population-editor button[aria-label$="増やす"]')
     plus.click()
     plus.click()

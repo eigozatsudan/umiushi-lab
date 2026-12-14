@@ -46,6 +46,46 @@ try {
   const waitCount=(page,count)=>page.waitForFunction(n=>document.querySelector('#population-count').textContent===String(n),count)
   const click=(page,name)=>page.getByRole('button',{name,exact:true}).click()
   const stored=page=>page.evaluate(async()=>(await import('/src/populationStore.ts')).readPopulation())
+  // A temporary read failure must never turn a click on the fallback roster
+  // into a deletion from the real tank when IndexedDB becomes available.
+  const fallback=await browser.newPage()
+  await fallback.route('**/src/main.ts',route=>route.fulfill({contentType:'text/javascript',body:''}))
+  await fallback.goto(url)
+  const saved=[{kind:'blue',number:88}]
+  const locked=await fallback.evaluate(async saved=>{
+    const {readPopulation,initialResidents}=await import('/src/populationStore.ts')
+    const {setupPopulationEditor}=await import('/src/population.ts')
+    await readPopulation()
+    const open=indexedDB.open('umiushi-population')
+    await new Promise(resolve=>open.onsuccess=resolve)
+    const tx=open.result.transaction('population','readwrite')
+    tx.objectStore('population').put({lastNumber:88,residents:saved},'tank')
+    await new Promise(resolve=>tx.oncomplete=resolve)
+    open.result.close()
+    indexedDB.open=()=>{throw new DOMException('Temporary read failure','UnknownError')}
+    const residents=await readPopulation().catch(()=>initialResidents())
+    setupPopulationEditor(residents,()=>1,next=>residents.splice(0,residents.length,...next))
+    document.querySelector('.population').open=true
+    return !document.querySelector('#population-editor button:enabled')
+  },saved)
+  assert(locked)
+  await fallback.locator('#population-retry').waitFor()
+  await waitCount(fallback,9)
+  assert.equal(await fallback.locator('#population-editor button:enabled').count(),0)
+  assert(await fallback.locator('#population-recover').isHidden())
+  await fallback.evaluate(()=>{
+    delete indexedDB.open
+    document.querySelector('[aria-label="アオウミウシを1匹減らす"]').click()
+  })
+  await click(fallback,'保存した構成を再読み込み')
+  await waitCount(fallback,1)
+  assert.deepEqual(await stored(fallback),saved)
+  assert(await fallback.locator('#population-retry').isHidden())
+  assert.equal(await fallback.locator('#population-notice').textContent(),'')
+  await click(fallback,'アオウミウシを1匹増やす')
+  await waitCount(fallback,2)
+  assert.deepEqual((await stored(fallback)).map(({number})=>number),[88,89])
+  await fallback.close()
   await a.goto(url+'/?seed')
   await waitCount(a,1)
   await b.goto(url)

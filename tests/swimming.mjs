@@ -4,10 +4,9 @@ import {createAquarium} from '../src/aquarium.ts'
 import {createCrawl} from '../src/crawl.ts'
 import {createSurfaceDrift, freeSurfaceOffset} from '../src/surfaceDrift.ts'
 import {createSeaSlug} from '../src/seaSlug.ts'
-import {createGroundHeight} from '../src/ground.ts'
 
 const aquarium=createAquarium()
-const ground=createGroundHeight(aquarium.surfaces)
+const ground=aquarium.heightAt
 const model=createSeaSlug(3,'dancer')
 const swimmer=createCrawl(model.slug,aquarium,.25,8,true,.45)
 const blue=createCrawl(createSeaSlug().slug,aquarium,.5,1)

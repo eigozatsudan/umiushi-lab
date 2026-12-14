@@ -17,7 +17,9 @@ export function pickVisible(picker:T.Raycaster,objects:T.Object3D[]) {
 function indexMesh(mesh:T.Mesh) {
   const geometry=mesh.geometry
   const position=geometry.getAttribute('position')
-  const indices=geometry.index?.array ?? Uint32Array.from({length:position.count},(_,i)=>i)
+  let index=geometry.index
+  const triangles=()=>index?.array ?? Uint32Array.from({length:position.count},(_,i)=>i)
+  let indices=triangles()
   const points=Array.from({length:position.count},()=>new T.Vector3())
   type Node = {box:T.Box3, start:number, end:number, children?:[Node,Node]}
   function partition(start:number,end:number):Node {
@@ -28,7 +30,7 @@ function indexMesh(mesh:T.Mesh) {
     }
     return node
   }
-  const root=partition(0,indices.length)
+  let root=partition(0,indices.length)
   function refit(node:Node) {
     if (node.children) {
       const [left,right]=node.children
@@ -41,6 +43,12 @@ function indexMesh(mesh:T.Mesh) {
     }
   }
   function update() {
+    // Seaweed switches the triangle index while retaining the same vertices.
+    if (index!==geometry.index) {
+      index=geometry.index
+      indices=triangles()
+      if (root.end!==indices.length) root=partition(0,indices.length)
+    }
     for (let i=0;i<points.length;i++) mesh.getVertexPosition(i,points[i])
     refit(root)
   }
@@ -57,7 +65,8 @@ function indexMesh(mesh:T.Mesh) {
     }
     return false
   }
-  return {update,blocks:(ray:T.Ray,segment:T.Box3,farSquared:number)=>intersects(root,ray,segment,farSquared)}
+  return {update,get index(){return index},
+    blocks:(ray:T.Ray,segment:T.Box3,farSquared:number)=>intersects(root,ray,segment,farSquared)}
 }
 
 export function createSightLines(scenery:T.Object3D[], residents:T.Group[]) {
@@ -105,10 +114,12 @@ export function createSightLines(scenery:T.Object3D[], residents:T.Group[]) {
       for (const entry of blockers) {
         const {mesh,sphere,inverse,tree}=entry
         if (!worldSegment.intersectsSphere(sphere) || !worldRay.intersectsSphere(sphere)) continue
-        if (!prepared.has(mesh)) {
+        // A search can span multiple frames and a change of detail level.
+        const reindexed=tree.index!==mesh.geometry.index
+        if (reindexed || !prepared.has(mesh)) {
           const weights=mesh.morphTargetInfluences ?? []
           const version=(mesh.geometry.getAttribute('position') as T.BufferAttribute).version
-          if (version!==entry.version || weights.some((weight,i)=>weight!==entry.weights[i])) {
+          if (reindexed || version!==entry.version || weights.some((weight,i)=>weight!==entry.weights[i])) {
             tree.update()
             entry.version=version
             entry.weights=weights.slice()

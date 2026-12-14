@@ -9,8 +9,12 @@ export function setupPopulationEditor(residents:Resident[],selectedNumber:()=>nu
   const total=document.getElementById('population-total')!
   const count=document.getElementById('population-count')!
   const recover=document.querySelector<HTMLButtonElement>('#population-recover')!
+  const retry=document.querySelector<HTMLButtonElement>('#population-retry')!
   recover.onclick=()=>enqueue('recover')
-  let invalid=false
+  retry.onclick=()=>enqueue()
+  // The scene may be showing a fallback roster until the first successful read.
+  let state:'loading'|'ready'|'unavailable'|'invalid'='loading'
+  let readsPending=0
   let committed=residents
   let editPending=false, message=''
   const rows=(Object.keys(species) as Species[]).map(kind=>{
@@ -34,13 +38,16 @@ export function setupPopulationEditor(residents:Resident[],selectedNumber:()=>nu
     return {kind,value,minus,plus}
   })
   function refresh() {
-    recover.hidden=!invalid
-    recover.disabled=editPending
+    const busy=editPending || readsPending>0
+    recover.hidden=state!=='invalid'
+    recover.disabled=busy
+    retry.hidden=state!=='unavailable'
+    retry.disabled=busy
     for (const {kind,value,minus,plus} of rows) {
       const quantity=committed.filter(resident=>resident.kind===kind).length
       value.textContent=quantity+'匹'
-      minus.disabled=invalid || editPending || quantity===0
-      plus.disabled=invalid || editPending || committed.length>=populationLimit
+      minus.disabled=state!=='ready' || busy || quantity===0
+      plus.disabled=state!=='ready' || busy || committed.length>=populationLimit
     }
     total.textContent='合計 '+committed.length+' / '+populationLimit+'匹'
     count.textContent=String(residents.length)
@@ -55,36 +62,40 @@ export function setupPopulationEditor(residents:Resident[],selectedNumber:()=>nu
   let lastEditFailed=false
   function enqueue(edit?:PopulationOperation) {
     if (edit) {
-      if (editPending) return
+      if (editPending || readsPending || state!==(edit==='recover' ? 'invalid' : 'ready')) return
       editPending=true
       message='個体数の変更を保存しています…'
-      refresh()
-    }
+    } else readsPending++
+    refresh()
     queue=queue.then(async ()=>{
       try {
         committed=await readPopulation(edit,()=>{
           message='観察履歴の個体番号を確認しています。旧版の水槽を開いている場合は、そのタブを閉じてください。'
           refresh()
         })
-        if (invalid) lastEditFailed=false
-        invalid=false
+        if (state!=='ready') lastEditFailed=false
+        state='ready'
       } catch (error) {
         if (error instanceof InvalidPopulationError) {
-          invalid=true
+          state='invalid'
           notice.closest('details')!.open=true
           message='保存された構成に不整合があります。元のデータを退避し、新しい個体番号で初期の9匹に戻せます。'
         } else if (error instanceof PopulationNumberLimitError) {
           message='個体番号が上限に達したため、これ以上追加できません。保存した構成はそのままです。'
-        } else if (edit || !editPending) message=edit ? '保存できなかったため、変更を反映できませんでした。もう一度お試しください。'
-          : '保存した構成を読み込めませんでした。'
+        } else if (edit) message='保存できなかったため、変更を反映できませんでした。もう一度お試しください。'
+        else {
+          state='unavailable'
+          message='保存した構成を読み込めませんでした。再読み込みが完了するまで個体数は変更できません。'
+        }
         if (edit) { lastEditFailed=true; editPending=false }
+        else readsPending--
         refresh()
         return
       }
       if (edit) {
         lastEditFailed=false
         editPending=false
-      }
+      } else readsPending--
       if (!editPending && !lastEditFailed) message=''
       reconcile(committed)
       refresh()
@@ -94,7 +105,6 @@ export function setupPopulationEditor(residents:Resident[],selectedNumber:()=>nu
   if (channel) channel.onmessage=()=>enqueue()
   window.addEventListener('pageshow',()=>enqueue())
   document.addEventListener('visibilitychange',()=>{if (!document.hidden) enqueue()})
-  refresh()
   enqueue()
   return refresh
 }

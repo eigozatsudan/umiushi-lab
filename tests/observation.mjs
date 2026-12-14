@@ -2,11 +2,12 @@ import assert from 'node:assert/strict'
 import {Box3, Group, Matrix4, PerspectiveCamera, Raycaster, Vector3} from 'three'
 import {OBB} from 'three/addons/math/OBB.js'
 import {createAquarium} from '../src/aquarium.ts'
+import {seaweedBeds} from '../src/seaweed.ts'
 import {createCrawl} from '../src/crawl.ts'
-import {createGroundHeight} from '../src/ground.ts'
 import {createOverviewFraming, keepCameraAboveGround, startObservationSearch, observationDistance} from '../src/observationView.ts'
 import {createSightLines} from '../src/sightLines.ts'
 import {createSeaSlug} from '../src/seaSlug.ts'
+import {createSnail} from '../src/snail.ts'
 import {createSurfaceDrift} from '../src/surfaceDrift.ts'
 
 const aquarium=createAquarium()
@@ -28,7 +29,7 @@ for (const distance of [3.6,12,24]) {
   assert(waterlineCamera.getWorldDirection(new Vector3()).dot(offset.normalize())<-.999999)
   if (original.y>=waterlineCamera.near) assert(waterlineCamera.position.equals(original))
 }
-const heightAt=createGroundHeight(aquarium.surfaces)
+const heightAt=aquarium.heightAt
 // A low overview orbit after panning into the left rock, at minimum zoom.
 const overviewCamera=new PerspectiveCamera(35,1.4,.1,80)
 overviewCamera.position.set(-2.206,.138,-.525)
@@ -152,30 +153,48 @@ assert.equal(obstructed.advance(),false)
 assert(rays>0 && rays<=128)
 while (!obstructed.advance()) { /* finish the bounded search */ }
 
-// Check the widest moving mantle and longest feelers against the full swaying canopy.
+// Cover the whole trail, including the projecting feelers and shell.
+const snail=createSnail(heightAt)
+const snailTrail=new Box3()
+for (let i=0;i<=1500;i++) {
+  snail.advance(i===0 ? 0 : .1)
+  snailTrail.expandByObject(snail.group)
+}
+assert(snailTrail.min.x>=-4.49 && snailTrail.max.x<=4.49 &&
+  snailTrail.min.z>=-2.74 && snailTrail.max.z<=2.74,'Snail crosses the glass')
+
+// Check both routes against the full swaying canopy and each other.
 const crawler=new Group()
 const footprint=new OBB(new Vector3(),new Vector3(.70,4,.60))
 const heading=new Matrix4()
 const canopies=aquarium.seaweed.group.children.map(plant=>
   plant.geometry.boundingBox.clone().applyMatrix4(plant.matrixWorld))
+for (const canopy of canopies) assert(!snailTrail.intersectsBox(canopy),'Snail touches a swaying plant')
 for (let i=0;i<720;i++) {
   createCrawl(crawler,aquarium,i/720,30,false,.45).advance(0)
   footprint.center.copy(crawler.position)
   footprint.rotation.setFromMatrix4(heading.makeRotationY(crawler.rotation.y))
+  assert(!footprint.intersectsBox3(snailTrail),`Snail trail crosses the crawl route at ${i}/720`)
   for (const canopy of canopies) {
     assert(!footprint.intersectsBox3(canopy),`Swaying leaves cross the crawl route at ${i}/720`)
   }
 }
 
-// The entire base of each broad blade reaches the substrate.
-const blades=aquarium.seaweed.group.children[0]
-const stride=blades.geometry.attributes.position.count/9
+// Broad and narrow blades both stay rooted as the current changes.
 ray.ray.direction.set(0,-1,0)
 ray.far=Infinity
-for (let stem=0;stem<9;stem++) for (let side=0;side<7;side++) {
-  blades.getVertexPosition(stem*stride+side,point).applyMatrix4(blades.matrixWorld)
-  ray.ray.origin.set(point.x,4,point.z)
-  assert(point.y<=ray.intersectObjects(aquarium.surfaces,false)[0].point.y)
+for (const [index,blades] of aquarium.seaweed.group.children.entries()) {
+  const form=seaweedBeds[index][3]
+  if (form!=='kelp' && form!=='ribbon') continue
+  const uv=blades.geometry.attributes.uv
+  for (let i=0;i<uv.count;i++) {
+    if (uv.getY(i)!==0) continue
+    blades.getVertexPosition(i,point).applyMatrix4(blades.matrixWorld)
+    ray.ray.origin.set(point.x,4,point.z)
+    const surface=ray.intersectObjects(aquarium.surfaces,false)[0].point.y
+    assert(Math.abs(heightAt.surfaceAt(point.x,point.z)-surface)<1e-6,'Indexed root height differs from the visible ground')
+    assert(point.y<=surface)
+  }
 }
 for (const plant of aquarium.seaweed.group.children) {
   const canopy=plant.geometry.boundingBox.clone().applyMatrix4(plant.matrixWorld)
@@ -194,4 +213,47 @@ for (let i=0;i<24;i++) {
     }
   }
 }
-console.log('Focus visibility, anchored blades and sway bounds verified')
+// Zooming out simplifies each canopy without changing its pose or losing the close-up mesh.
+const detailCamera=new PerspectiveCamera(35,1,.1,80)
+const plants=aquarium.seaweed.group.children
+const originalIndices=plants.map(plant=>plant.geometry.index)
+// A running search and a subsequent one must both match the triangles Three.js
+// actually draws, even if reduced motion keeps all morph weights unchanged.
+const frond=plants[1]
+const prepareFrond=createSightLines([frond],[])
+const runningSearch=prepareFrond()
+function checkFrond() {
+  const bounds=frond.geometry.boundingBox.clone().translate(frond.position)
+  const blocked=prepareFrond()
+  const hits=[]
+  ray.ray.direction.set(0,0,1)
+  for (let i=1;i<16;i++) for (let j=1;j<16;j++) {
+    const x=bounds.min.x+(bounds.max.x-bounds.min.x)*i/16
+    const y=bounds.min.y+(bounds.max.y-bounds.min.y)*j/16
+    const from=new Vector3(x,y,bounds.min.z-1), to=new Vector3(x,y,bounds.max.z+1)
+    ray.ray.origin.copy(from)
+    const visible=ray.intersectObject(frond,false).length>0
+    assert.equal(runningSearch(from,to),visible)
+    assert.equal(blocked(from,to),visible)
+    hits.push(visible)
+  }
+  return hits
+}
+const closeHits=checkFrond()
+detailCamera.position.set(0,1,20)
+aquarium.seaweed.setDetail(detailCamera)
+assert.notDeepEqual(checkFrond(),closeHits,'The sightline test must cover a changed leaf silhouette')
+for (const [i,plant] of plants.entries()) {
+  const {index,attributes}=plant.geometry
+  assert(index.count>0 && index.count<originalIndices[i].count)
+  assert.equal(index.count%3,0)
+  assert(index.array.every(vertex=>vertex<attributes.position.count))
+}
+for (const [i,plant] of plants.entries()) {
+  detailCamera.position.copy(plant.geometry.boundingSphere.center).add(plant.position)
+  detailCamera.position.z+=.3
+  aquarium.seaweed.setDetail(detailCamera)
+  assert.equal(plant.geometry.index,originalIndices[i])
+  if (plant===frond) assert.deepEqual(checkFrond(),closeHits)
+}
+console.log('Focus visibility, snail clearance, anchored blades, sway bounds and detail levels verified')

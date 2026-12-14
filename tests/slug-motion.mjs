@@ -2,11 +2,10 @@ import assert from 'node:assert/strict'
 import {Vector3} from 'three'
 import {createAquarium} from '../src/aquarium.ts'
 import {createCrawl} from '../src/crawl.ts'
-import {createGroundHeight} from '../src/ground.ts'
 import {createSeaSlug} from '../src/seaSlug.ts'
 
 const aquarium=createAquarium()
-const ground=createGroundHeight(aquarium.surfaces)
+const ground=aquarium.heightAt
 const model=createSeaSlug(0,'blue')
 const {slug}=model
 const [body,left,right,gill]=slug.children

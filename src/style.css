@@ -167,8 +167,8 @@
 .journal figcaption { display:grid; gap:5px; padding:10px 14px; font-size:14px; }
 .journal figcaption span { font-size:12px; color:#a8bdc5; }
 .journal figcaption .unsaved { color:#ffd69c; }
-.journal figcaption button, #population-recover { min-height:44px; padding:6px 12px; }
-#population-recover { margin-bottom:10px; }
+.journal figcaption button, #population-recover, #population-retry { min-height:44px; padding:6px 12px; }
+#population-recover, #population-retry { margin-bottom:10px; }
 .enlarge-photo { display:block; position:relative; width:100%; padding:0; border:0; border-radius:0; cursor:zoom-in; }
 .enlarge-photo::after {
   content:'拡大'; position:absolute; right:7px; bottom:7px; padding:3px 7px;
