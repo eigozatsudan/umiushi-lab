@@ -393,7 +393,7 @@ export function createSurfaceMeal(slug:T.Group, progress:number, swimmers:T.Grou
     food.add(new T.Mesh(new T.TubeGeometry(curve,6,.009,5,false),fringe))
   }
   const track=new T.Vector2(), grasp=new T.Vector3()
-  let inset=.98, age=0, mealTime=0, stage:MealStage='approaching'
+  let inset=.98, age=0, mealTime=0, reach=0, stage:MealStage='approaching'
   // Float just inside the eater's own orbit slot. Closing the lateral distance
   // keeps the whole approach clear even when all twelve slots are occupied.
   function driftWithEater(progress:number) {
@@ -412,24 +412,29 @@ export function createSurfaceMeal(slug:T.Group, progress:number, swimmers:T.Grou
       driftWithEater(progress)
       grasp.set(.98,.12,-.08)
       slug.localToWorld(grasp)
-      if (grasp.distanceTo(food.position)<.23) stage='eating'
+      const distance=grasp.distanceTo(food.position)
+      // Reach forward before contact, then continue from that opening.
+      reach=.34*(1-T.MathUtils.smoothstep(distance,.23,.57))
+      if (distance<.23) stage='eating'
     }
     if (stage==='eating') {
       mealTime+=seconds
       const pull=T.MathUtils.smoothstep(mealTime,0,1.4)
-      grasp.set(1.08,.10,-.12)
+      const eaten=T.MathUtils.smoothstep(mealTime,1.4,5)
+      // Local +Y points down on the belly-up animal. Hold the bell just
+      // under the mouth and bring it closer as each bite makes it smaller.
+      grasp.set(1.09+.04*eaten,.52-.18*eaten,-.11)
       slug.localToWorld(grasp)
       driftWithEater(progress)
       food.position.lerp(grasp,pull)
       const error=slug.rotation.y-food.rotation.y
       const angle=Math.atan2(Math.sin(error),Math.cos(error))
       food.rotation.y+=T.MathUtils.clamp(angle,-seconds*2.4*pull,seconds*2.4*pull)
-      const eaten=T.MathUtils.smoothstep(mealTime,1.4,5)
       food.scale.setScalar(1-eaten)
       if (mealTime>=5) stage='finished'
-      return pull*(1-T.MathUtils.smoothstep(mealTime,4.2,5))
+      return T.MathUtils.lerp(reach,1,pull)*(1-T.MathUtils.smoothstep(mealTime,4.2,5))
     }
-    return 0
+    return stage==='approaching' ? reach : 0
   }
   return {food,advance,get stage(){return stage},dispose:()=>clearFood(food)}
 }

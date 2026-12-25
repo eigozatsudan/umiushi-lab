@@ -141,6 +141,23 @@ try {
   assert(await dialog.locator('.photo-frame').evaluate(frame=>frame.scrollWidth>frame.clientWidth))
   await dialog.getByRole('button',{name:'閉じる'}).click()
   await dialog.waitFor({state:'hidden'})
+  // A phone-sized preview must offer real magnification even for a small capture.
+  await page.setViewportSize({width:390,height:844})
+  const cardWidth=await thumbnail.locator('img').evaluate(img=>img.clientWidth)
+  await thumbnail.click()
+  const photo=dialog.locator('img')
+  await photo.waitFor()
+  const width=()=>photo.evaluate(img=>img.clientWidth)
+  assert(await width()>=cardWidth)
+  await dialog.locator('#photo-in').click()
+  assert(await width()>cardWidth*1.4)
+  await dialog.locator('#photo-fit').click()
+  assert.equal(await width(),390)
+  const file=page.waitForEvent('download')
+  await dialog.getByRole('link',{name:'画像を保存'}).click()
+  assert.match((await file).suggestedFilename(),/\.png$/)
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({state:'hidden'})
 
   // A later successful capture must not hide a previous failure. Retry the original blob once.
   const failNextSave=()=>page.evaluate(()=>{

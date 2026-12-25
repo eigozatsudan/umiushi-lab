@@ -1,3 +1,4 @@
+import {setupPhotoViewer} from './photoViewer'
 import {populationLimit,validResidentNumber} from './species'
 
 type Observation = {
@@ -105,30 +106,19 @@ export function setupObservationJournal(canvas:HTMLCanvasElement, capture?:Captu
   const status = document.getElementById('journal-status')!
   const more=document.querySelector<HTMLButtonElement>('#journal-more')!
   const historyStatus=document.getElementById('history-status')!
-  const preview=document.querySelector<HTMLDialogElement>('#journal-photo')!
-  const fullPhoto=preview.querySelector('img')!
-  const photoFrame=preview.querySelector<HTMLElement>('.photo-frame')!
-  const photoScale=document.querySelector<HTMLButtonElement>('#photo-scale')!
-  const photoTitle=document.getElementById('photo-title')!
-  const photoDetails=document.getElementById('photo-details')!
-  preview.addEventListener('close',()=>{
-    if (!preview.open) fullPhoto.removeAttribute('src')
-  })
-  function updatePhotoScale() {
-    if (!preview.open) return
-    photoScale.hidden=!preview.classList.contains('original-size') &&
-      fullPhoto.clientWidth>=fullPhoto.naturalWidth && fullPhoto.clientHeight>=fullPhoto.naturalHeight
+  const showPhoto=setupPhotoViewer()
+  const savedLink=document.getElementById('saved-link')!
+  let linkTimer=0
+  function hideLink() {
+    if (document.activeElement!==savedLink) savedLink.hidden=true
   }
-  fullPhoto.addEventListener('load',updatePhotoScale)
-  window.addEventListener('resize',updatePhotoScale)
-  photoScale.onclick=()=>{
-    const original=preview.classList.toggle('original-size')
-    photoScale.setAttribute('aria-pressed',String(original))
-    if (original) {
-      photoFrame.scrollLeft=(photoFrame.scrollWidth-photoFrame.clientWidth)/2
-      photoFrame.scrollTop=(photoFrame.scrollHeight-photoFrame.clientHeight)/2
-    }
-    updatePhotoScale()
+  savedLink.addEventListener('blur',hideLink)
+  savedLink.addEventListener('click',()=>{savedLink.hidden=true})
+  function confirmSave() {
+    status.textContent='このブラウザの観察スケッチに保存しました。'
+    savedLink.hidden=false
+    window.clearTimeout(linkTimer)
+    linkTimer=window.setTimeout(hideLink,6000)
   }
   const captureText = button.querySelector('span')!
   const captureLabel = captureText.textContent
@@ -197,7 +187,7 @@ export function setupObservationJournal(canvas:HTMLCanvasElement, capture?:Captu
           enlarge.focus({preventScroll:true})
         }
         if (captureText.textContent==='一時表示のみ') captureText.textContent=captureLabel
-        status.textContent='観察カードをこの端末に保存しました。'
+        status.textContent='このブラウザの観察スケッチに保存しました。'
       } catch {
         notice.textContent='未保存です。再保存できませんでした。ページを閉じると写真が消えます。'
         retry.disabled=false
@@ -241,17 +231,7 @@ export function setupObservationJournal(canvas:HTMLCanvasElement, capture?:Captu
     const label=title+'の写真を拡大、'+description+'、'
     enlarge.setAttribute('aria-label',label+record)
     if (id===undefined) offerRetry(card,figure,caption,enlarge,label)
-    enlarge.onclick=()=>{
-      preview.classList.remove('original-size')
-      photoScale.setAttribute('aria-pressed','false')
-      photoScale.hidden=true
-      fullPhoto.src=image.src
-      fullPhoto.alt=image.alt
-      photoTitle.textContent=title
-      photoDetails.textContent=description
-      preview.showModal()
-      updatePhotoScale()
-    }
+    enlarge.onclick=()=>showPhoto(image.src,title,description,card.time,card.image.type)
     image.addEventListener('error',()=>{
       URL.revokeObjectURL(image.src)
       enlarge.remove()
@@ -300,6 +280,7 @@ export function setupObservationJournal(canvas:HTMLCanvasElement, capture?:Captu
   button.disabled = false
   button.onclick = async ()=>{
     const number=++captureNumber
+    hideLink()
     window.clearTimeout(feedbackTimer)
     button.classList.remove('saved')
     captureText.textContent = '保存中…'
@@ -322,7 +303,7 @@ export function setupObservationJournal(canvas:HTMLCanvasElement, capture?:Captu
       try {
         id=await saveCard(card)
         if (number===captureNumber) {
-          status.textContent = '観察カードをこの端末に保存しました。'
+          confirmSave()
           captureText.textContent = '✓ 保存しました'
           button.classList.add('saved')
         }

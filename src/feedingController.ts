@@ -25,10 +25,27 @@ export function createFeedingController(aquarium:ReturnType<typeof createAquariu
   const rockButtons=Array.from(feedMenu.querySelectorAll<HTMLButtonElement>('[data-rock]'))
   const floatPrey=document.querySelector<HTMLButtonElement>('#float-prey')!
   const feedingRocks=[aquarium.leftRock,aquarium.centerRock,aquarium.rightRock]
+  const rockPrompt='カイメンを置くには、水槽内の大きな岩か岩のボタンを選んでください。'
+  function setStatus(element:HTMLElement,message:string) {
+    // The wake button briefly echoes the selected animal's feeding status.
+    if (element.textContent && wakeStatus.textContent===element.textContent) wakeStatus.textContent=message
+    element.textContent=message
+  }
+  feedMenu.addEventListener('toggle',()=>{
+    if (feedMenu.open && feedMenu.closest('.observation-controls')) feedMenu.scrollIntoView({block:'nearest'})
+    if (!feedMenu.open && spongeStatus.textContent===rockPrompt) spongeStatus.textContent=''
+  })
+  function showEater(eater:Specimen) {
+    const fromMenu=feedMenu.contains(document.activeElement)
+    feedMenu.open=false
+    refreshFood()
+    select(eater)
+    if (fromMenu) document.getElementById('focus')!.focus({preventScroll:true})
+    if (feedMenu.closest('.observation-controls')) document.getElementById('viewport')!.scrollIntoView({block:'nearest'})
+  }
   function refreshSpongeStatus(deferred=false) {
     if (!sponge) return
     const {eater,meal}=sponge
-    const previous=spongeStatus.textContent
     const messages={
       approaching:' アオウミウシがカイメンに向かっています。',
       eating:' がカイメンを食べています。',
@@ -37,11 +54,9 @@ export function createFeedingController(aquarium:ReturnType<typeof createAquariu
       unreachable:' の口が届かなかったため、給餌を終了しました。別の場所にカイメンを置けます。',
       finished:' がいつもの道に戻りました。',
     }
-    spongeStatus.textContent=deferred ? eater.id+' が巡回路に戻ってから、新しい構成を水槽に反映します。'
+    setStatus(spongeStatus,deferred ? eater.id+' が巡回路に戻ってから、新しい構成を水槽に反映します。'
       : adjusting ? '個体が間隔を空けている間、カイメンの給餌を一時停止しています。'
-      : eater.id+(meal.stage==='approaching' && meal.waiting ? ' はカイメンへの通り道が空くのを待っています。' : messages[meal.stage])
-    // The wake button briefly echoes the selected animal's feeding status.
-    if (previous && wakeStatus.textContent===previous) wakeStatus.textContent=spongeStatus.textContent
+      : eater.id+(meal.stage==='approaching' && meal.waiting ? ' はカイメンへの通り道が空くのを待っています。' : messages[meal.stage]))
   }
 
   function refreshFood() {
@@ -50,7 +65,7 @@ export function createFeedingController(aquarium:ReturnType<typeof createAquariu
     spongeHint.textContent=!hasBlue ? 'カイメンを食べるアオウミウシがいません。'
       : adjusting ? '個体が間隔を空けています。移動が終わるとカイメンを置けます。'
       : sponge?.meal.waiting ? '通り道が空くのを待っています。別の岩に置き直せます。'
-      : sponge ? 'アオウミウシの給餌中です。' : 'カイメンを置く岩を、水槽か下のボタンで選んでください。'
+      : sponge ? 'アオウミウシの給餌中です。' : '水槽の岩か下のボタンを選んでください。'
     floatPrey.disabled=!!jelly || !specimens.some(specimen=>specimen.drift)
   }
 
@@ -102,9 +117,7 @@ export function createFeedingController(aquarium:ReturnType<typeof createAquariu
     const meal=createSpongeMeal(eater.slug,point,heightAt,groundResidents,canopies)
     sponge={eater,meal,point,retryIn:.5}
     food.add(meal.food)
-    feedMenu.open=false
-    refreshFood()
-    select(eater)
+    showEater(eater)
     refreshSpongeStatus()
   }
   for (const button of rockButtons) {
@@ -135,9 +148,7 @@ export function createFeedingController(aquarium:ReturnType<typeof createAquariu
     }
     jelly={eater,meal}
     food.add(meal.food)
-    feedMenu.open=false
-    refreshFood()
-    select(eater)
+    showEater(eater)
     preyStatus.textContent=eater.id+' アオミノウミウシの先にクラゲを浮かべました。'
   }
 
@@ -149,7 +160,7 @@ export function createFeedingController(aquarium:ReturnType<typeof createAquariu
       const eater=blueByDistance(hit.point)[0]
       placeSponge([spongeSpot(hit.point,hit.object.position,heightAt,eater.slug.scale.x)])
     }
-    else spongeStatus.textContent='カイメンを置くには、水槽内の大きな岩か岩のボタンを選んでください。'
+    else if (!sponge) spongeStatus.textContent=rockPrompt
     return true
   }
 
@@ -167,12 +178,12 @@ export function createFeedingController(aquarium:ReturnType<typeof createAquariu
   function advanceJelly(specimen:Specimen,meal:SurfaceMeal,seconds:number,progress:number,reduced:boolean) {
     const prior=meal.stage
     const grasp=meal.advance(seconds,progress,reduced)
-    if (prior!==meal.stage && meal.stage==='eating') preyStatus.textContent=specimen.id+' が突起でクラゲを抱えて食べています。'
+    if (prior!==meal.stage && meal.stage==='eating') setStatus(preyStatus,specimen.id+' が突起でクラゲを抱えて食べています。')
     if (meal.stage==='finished') {
       meal.dispose()
       jelly=undefined
       refreshFood()
-      preyStatus.textContent=specimen.id+' がクラゲを食べ終えました。'
+      setStatus(preyStatus,specimen.id+' がクラゲを食べ終えました。')
     }
     return grasp
   }

@@ -53,6 +53,7 @@ export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof c
   const nextButton=document.querySelector<HTMLButtonElement>('#next')!
   const positionLabel=document.getElementById('position')!
   const movementLabel=document.getElementById('movement')!
+  const observationTip=document.getElementById('observation-tip')!
   const specimenImage=document.querySelector<HTMLImageElement>('#specimen')!
   const start=Math.random()
   const groundCount=residents.filter(({kind})=>kind!=='dragon').length
@@ -71,13 +72,13 @@ export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof c
     })
     const drift=kind==='dragon' ? createSurfaceDrift(slug,position,surfaceTime) : undefined
     const crawl=drift ? undefined : createCrawl(slug,aquarium,position,rest,info.swims,groundScale)
-    const phase=position*2*Math.PI
+    const phase=drift?.phase ?? position*2*Math.PI
     crawl?.advance(0)
-    model.poseBody(phase,.08)
-    if(drift) drift.advance(0,reduced.matches)
-    else model.settleOnGround(heightAt)
+    const gait=drift?.advance(0,reduced.matches) ?? 0
+    model.poseBody(phase,reduced.matches ? .08 : .08+.92*gait,drift?.crossflow,0,0,0,{tailTurn:0})
+    if (crawl) model.settleOnGround(heightAt)
     const id='#'+String(number).padStart(3,'0')
-    return {...model, crawl, drift, phase, gait:0, turn:0, tailTurn:0, probe:0, photo:'', id, number, info, kind}
+    return {...model, crawl, drift, phase, gait, turn:0, tailTurn:0, probe:0, photo:'', id, number, info, kind}
   }
   const specimens=residents.map(({kind,number})=>{
     if (kind==='dragon') {
@@ -153,6 +154,7 @@ export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof c
     const swatch=document.querySelector<HTMLElement>('.swatch')!
     plate.hidden=swatch.hidden=!selected
     wakeStatus.textContent=''
+    observationTip.textContent=selected?.info.tip ?? ''
     if (!selected) {
       updatePosition()
       movementLabel.textContent='—'
@@ -166,7 +168,7 @@ export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof c
     }
     selector.value=selected.id
     updatePosition()
-    movementLabel.textContent=selected.drift ? '水面を漂う' : selected.info.swims ? '這う・泳ぐ' : '砂底や岩を這う'
+    movementLabel.textContent=selected.drift ? '水面で泳ぐ・漂う' : selected.info.swims ? '這う・泳ぐ' : '砂底や岩を這う'
     selectionCaption.replaceChildren(selected.id+'　')
     selected.info.name.split('・').forEach((part,i)=>{
       if (i) selectionCaption.append('・',document.createElement('wbr'))
@@ -289,11 +291,9 @@ export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof c
         meal ? (from,to)=>meal.canPass(from,to,slug,meal.patrolGround(slug)) : undefined) ?? false
       if (started && crawl) timeSinceStart=0
     }
-    if (feedingStatus || reduced.matches) {
-      wakeStatus.textContent=feedingStatus ?? selected.id+(started ? ' が反応しました' : ' は活動中です')
-      window.clearTimeout(clearStatus)
-      clearStatus=window.setTimeout(()=>{wakeStatus.textContent=''},3000)
-    }
+    wakeStatus.textContent=feedingStatus ?? selected.id+(started ? ' が反応しました' : ' は活動中です')
+    window.clearTimeout(clearStatus)
+    clearStatus=window.setTimeout(()=>{wakeStatus.textContent=''},3000)
   }
   document.getElementById('wake')!.onclick=wakeSelected
 
@@ -343,21 +343,24 @@ export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof c
     const gait=specimen.gait=specimen.crawl && !reduced.matches
       ? specimen.gait+T.MathUtils.clamp(targetGait-specimen.gait,-step,step)
       : targetGait
-    if(!reduced.matches) specimen.phase=(specimen.phase+seconds*(.28+.52*activity+1.35*stroke))%(2*Math.PI)
+    if (!reduced.matches) specimen.phase=specimen.drift?.phase ??
+      (specimen.phase+seconds*(.28+.52*activity+1.35*stroke))%(2*Math.PI)
     const pathTurn=(specimen.crawl?.bend ?? 0)*gait
     const search=Math.sin(2*specimen.phase+specimen.number%13)
-    const turn=grazing && !grazing.onPatrol ? grazing.steering : T.MathUtils.lerp(pathTurn,search,specimen.probe)
+    const turn=specimen.drift ? specimen.drift.steering*(1-grasp)
+      : grazing && !grazing.onPatrol ? grazing.steering : T.MathUtils.lerp(pathTurn,search,specimen.probe)
     // Ease between the patrol curve and a feeding turn, then let the foot rest.
     specimen.turn=T.MathUtils.damp(specimen.turn,turn,5,seconds)
     if (reduced.matches || (!turn && Math.abs(specimen.turn)<.001)) specimen.turn=0
     // Let a bend travel down the foot. A planted head sweep leaves the tail in place.
-    const trailing=specimen.drift?.crossflow ?? specimen.turn*(1-specimen.probe)
+    const trailing=specimen.drift ? T.MathUtils.clamp(specimen.drift.crossflow-.65*specimen.turn,-1,1)
+      : specimen.turn*(1-specimen.probe)
     specimen.tailTurn=T.MathUtils.damp(specimen.tailTurn,trailing,1.15,seconds)
     if (reduced.matches || (!trailing && Math.abs(specimen.tailTurn)<.001)) specimen.tailTurn=0
     const reflex=specimen.crawl?.reflex ?? specimen.drift?.reflex ?? 0
     specimen.poseBody(specimen.phase,reduced.matches ? .08 : .08+.92*Math.max(gait,stroke),
       specimen.drift?.crossflow,grasp,specimen.turn,reduced.matches ? 0 : reflex,
-      {probe:specimen.probe,stroke:reduced.matches ? 0 : stroke,tailTurn:specimen.tailTurn})
+      {probe:specimen.probe,stroke:reduced.matches ? 0 : stroke,tailTurn:specimen.tailTurn,fanPulse:specimen.drift?.fanPulse})
     if (specimen.crawl) {
       specimen.settleOnGround(sponge?.meal.patrolGround(specimen.slug) ?? heightAt,swim)
       const {x,z}=specimen.slug.position

@@ -43,7 +43,7 @@
           <span class="loading-ring" aria-hidden="true"></span>
           <span id="loading-message">水槽を読み込んでいます…</span>
         </div>
-        <canvas id="tank" inert tabindex="0" aria-label="観察水槽" aria-keyshortcuts="Plus - =" aria-describedby="tank-controls"></canvas>
+        <canvas id="tank" inert tabindex="0" aria-label="観察水槽" aria-keyshortcuts="Plus - =" aria-describedby="first-tip tank-controls"></canvas>
         <span id="specimen-marker" hidden aria-hidden="true"></span>
         <div class="hud"><strong>LIVE</strong><span>TANK 01</span></div>
         <button id="fullscreen" title="全画面" aria-controls="viewport" inert><svg class="icon" aria-hidden="true"><use href="/icons.svg#expand"/></svg><svg class="icon" aria-hidden="true"><use href="/icons.svg#collapse"/></svg><span class="sr-only">全画面</span></button>
@@ -52,11 +52,14 @@
           <button id="zoomin" title="拡大（＋キー）" aria-label="拡大"><svg class="icon" aria-hidden="true"><use href="/icons.svg#plus"/></svg></button>
         </div>
         <span id="viewname" role="status"></span>
+        <span id="first-tip" hidden>ウミウシを<span class="mouse-hint">クリック</span><span class="touch-hint">タップ</span>して選ぶ</span>
+        <a id="saved-link" href="#journal" hidden>観察スケッチを見る</a>
       </div>
       <div class="actions" inert>
         <div class="view-tools">
-          <button id="reset" title="視点をリセット"><svg class="icon" aria-hidden="true"><use href="/icons.svg#reset"/></svg>全景に戻る</button>
-          <button id="waterline" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="/icons.svg#water"/></svg>水面から見る</button>
+          <button id="reset" aria-label="全景に戻る" title="視点をリセット"><svg class="icon" aria-hidden="true"><use href="/icons.svg#reset"/></svg><span>全景<span class="long-label">に戻る</span></span></button>
+          <button id="waterline" aria-label="水面から見る" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="/icons.svg#water"/></svg><span>水面<span class="long-label">から見る</span></span></button>
+          <button id="marker-toggle" aria-pressed="true" title="選んだ個体の目印を表示"><svg class="icon" aria-hidden="true"><use href="/icons.svg#target"/></svg>目印</button>
         </div>
         <div id="tank-controls">
           <svg class="icon" aria-hidden="true"><use href="/icons.svg#mouse"/></svg>
@@ -75,7 +78,7 @@
           <button id="next" aria-label="次の個体" title="次の個体" disabled><svg class="icon" aria-hidden="true"><use href="/icons.svg#next"/></svg></button>
         </div>
         <div class="spec-actions">
-          <button id="focus" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="/icons.svg#target"/></svg><span>個体を観察</span></button>
+          <button id="focus" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="/icons.svg#target"/></svg><span>拡大して追跡</span></button>
           <button id="wake"><svg class="icon" aria-hidden="true"><use href="/icons.svg#wake"/></svg>個体を起こす</button>
         </div>
         <p id="wake-status" role="status"></p>
@@ -83,12 +86,14 @@
           <details id="feed-menu">
             <summary><svg class="icon" aria-hidden="true"><use href="/icons.svg#food"/></svg>餌を置く<svg class="icon" aria-hidden="true"><use href="/icons.svg#down"/></svg></summary>
             <div class="feed-options">
+              <strong>アオウミウシにカイメン</strong>
               <p id="sponge-hint">カイメンを置く岩を、水槽か下のボタンで選んでください。</p>
               <div class="feed-rocks" role="group" aria-label="カイメンを置く岩">
                 <button type="button" data-rock="leftRock">左の岩</button>
                 <button type="button" data-rock="centerRock">中央の岩</button>
                 <button type="button" data-rock="rightRock">右の岩</button>
               </div>
+              <strong>アオミノウミウシにクラゲ</strong>
               <button type="button" id="float-prey">水面にクラゲを浮かべる</button>
             </div>
           </details>
@@ -112,6 +117,7 @@
           <div><dt>体色</dt><dd><b class="swatch"></b><span id="body-color">青・黄</span></dd></div>
           <div><dt>移動のしかた</dt><dd id="movement">砂底や岩を這う</dd></div>
         </dl>
+        <p id="observation-tip"></p>
       </div>
       <details class="population">
         <summary><svg class="icon" aria-hidden="true"><use href="/icons.svg#tune"/></svg>種類・個体数を変更<svg class="icon" aria-hidden="true"><use href="/icons.svg#down"/></svg></summary>
@@ -134,8 +140,15 @@
     <button type="button" id="journal-more" hidden>過去の記録を表示</button>
   </section>
   <dialog id="journal-photo" aria-labelledby="photo-title" aria-describedby="photo-details">
-    <div class="photo-heading"><h2 id="photo-title"></h2><button id="photo-scale" type="button" aria-pressed="false" hidden>原寸表示</button><form method="dialog"><button autofocus>閉じる</button></form></div>
-    <div class="photo-frame"><img alt=""></div>
+    <div class="photo-heading"><h2 id="photo-title"></h2><form method="dialog"><button autofocus>閉じる</button></form></div>
+    <div class="photo-frame" tabindex="0" role="region" aria-label="写真。拡大中はスクロールで移動できます"><img alt=""></div>
+    <div class="photo-tools">
+      <button id="photo-out" type="button" aria-label="写真を縮小"><svg class="icon" aria-hidden="true"><use href="/icons.svg#minus"/></svg></button>
+      <button id="photo-fit" type="button" aria-label="写真を全体表示に戻す" title="全体表示に戻す">100%</button>
+      <button id="photo-in" type="button" aria-label="写真を拡大"><svg class="icon" aria-hidden="true"><use href="/icons.svg#plus"/></svg></button>
+      <button id="photo-scale" type="button" aria-pressed="false" hidden>原寸表示</button>
+      <a id="photo-download" download>画像を保存</a>
+    </div>
     <p id="photo-details"></p>
   </dialog>
   <dialog id="guide" class="info-dialog" aria-labelledby="guide-title">
@@ -149,16 +162,26 @@
       </dl>
       <p>キー操作は水槽を選択してから使えます。「全景に戻る」で最初の視点に戻ります。</p>
       <h3>個体を追いかける</h3>
-      <p>水槽のウミウシをタップするか、個体名の左右の矢印で選び、「個体を観察」を押します。追跡中も矢印で別の個体に切り替えられます。「追跡を終了」で全景に戻ります。</p>
+      <p>ウミウシをタップするか、個体名の左右の矢印で選びます。「目印」で水槽内の番号を表示・非表示にできます。「拡大して追跡」を押すと、選んだ個体に近づきます。追跡中も矢印で別の個体に切り替えられます。「追跡を終了」で全景に戻ります。</p>
       <h3>夜の観察と給餌</h3>
-      <p>照明を「夜」にすると、タップした場所を約5秒間照らせます。「餌を置く」から岩にカイメンを置いたり、水面にクラゲを浮かべたりできます。</p>
+      <p>照明を「夜」にすると、タップした場所を約5秒間照らせます。「餌を置く」から岩にカイメンを置いたり、水面にクラゲを浮かべたりできます。「食事を追跡」で餌に向かう個体を近くで観察できます。</p>
       <h3>写真を見返す</h3>
-      <p>「撮影する」で今の景色をこのブラウザに保存します。「観察スケッチ」で写真を選ぶと拡大できます。</p>
+      <p>「撮影する」で今の景色をこのブラウザの「観察スケッチ」に残せます。写真を選んで ＋ / − やピンチで拡大・縮小し、倍率を押すと全体表示に戻ります。「画像を保存」で写真をダウンロードできます。</p>
     </div>
   </dialog>
   <dialog id="updates" class="info-dialog release-notes" aria-labelledby="updates-title">
     <div class="dialog-heading"><h2 id="updates-title"><svg class="icon" aria-hidden="true"><use href="/icons.svg#history"/></svg>更新履歴</h2><form method="dialog"><button aria-label="閉じる" autofocus><svg class="icon" aria-hidden="true"><use href="/icons.svg#close"/></svg></button></form></div>
     <ol class="dialog-body" aria-label="機能追加の記録">
+      <li>
+        <time datetime="2026-12-25">2026年12月25日</time>
+        <h2>目印を頼りに、泳ぎや食事を間近で観察</h2>
+        <p>水槽の下の「目印」で選んだ個体の番号を表示できます。「餌を置く」で餌を選んだら「食事を追跡」を押してみてください。「観察スケッチ」では写真の細部を拡大したり、画像を保存したりできます。</p>
+      </li>
+      <li>
+        <time datetime="2026-12-25">2026年12月25日</time>
+        <h2>アオミノウミウシが体をくねらせて泳ぐ</h2>
+        <p>アオミノウミウシを選んで「拡大して追跡」を押すと、頭から胴、尾へと波のように曲がる様子が見えます。「個体を起こす」で前から順に突起を引き、「餌を置く」でクラゲを浮かべると、前の突起で口元に抱え込みます。</p>
+      </li>
       <li>
         <time datetime="2026-12-25">2026年12月25日</time>
         <h2>水槽を見ながら照明や観察個体を切り替える</h2>
@@ -172,7 +195,7 @@
       <li>
         <time datetime="2026-12-25">2026年12月25日</time>
         <h2>7種類のウミウシの輪郭と模様を見比べる</h2>
-        <p>「個体を観察」で横に回ると、丸い頭や外套膜の下を這う足、枝分かれした鰓が見えます。アオウミウシの背中に散る黄色い斑点は、個体ごとに形も並びも異なります。コリフェリナ・エクソプタータを選んで「個体を起こす」と、白い先端を持つ突起が内側にしなります。</p>
+        <p>「拡大して追跡」で横に回ると、丸い頭や外套膜の下を這う足、枝分かれした鰓が見えます。アオウミウシの背中に散る黄色い斑点は、個体ごとに形も並びも異なります。コリフェリナ・エクソプタータを選んで「個体を起こす」と、白い先端を持つ突起が内側にしなります。</p>
       </li>
       <li>
         <time datetime="2026-12-14">2026年12月14日</time>
@@ -182,7 +205,7 @@
       <li>
         <time datetime="2026-12-14">2026年12月14日</time>
         <h2>澄んだ水の奥行きと、ウミウシの足元の影</h2>
-        <p>スマホの縦向き全画面でも、夜の水槽で奥の海藻や岩を見分けやすくなりました。「個体を観察」で近づくと、背中を流れる光や頭を上げたときの影の変化が見えます。手前の砂地にはひだのある貝殻、奥の海藻の間には小さな気泡も見つかります。</p>
+        <p>スマホの縦向き全画面でも、夜の水槽で奥の海藻や岩を見分けやすくなりました。「拡大して追跡」で近づくと、背中を流れる光や頭を上げたときの影の変化が見えます。手前の砂地にはひだのある貝殻、奥の海藻の間には小さな気泡も見つかります。</p>
       </li>
       <li>
         <time datetime="2026-12-14">2026年12月14日</time>
@@ -202,7 +225,7 @@
       <li>
         <time datetime="2026-12-14">2026年12月14日</time>
         <h2>休息中の外套膜の波と、しなる触角</h2>
-        <p>「個体を観察」でアオウミウシを横から見ると、足をつけたまま外套膜の縁に小さな波が伝わります。正面に回って「個体を起こす」と、ひだのある触角の先が後ろに曲がり、再び左右に開く様子を観察できます。</p>
+        <p>「拡大して追跡」でアオウミウシを横から見ると、足をつけたまま外套膜の縁に小さな波が伝わります。正面に回って「個体を起こす」と、ひだのある触角の先が後ろに曲がり、再び左右に開く様子を観察できます。</p>
       </li>
       <li>
         <time datetime="2026-12-14">2026年12月14日</time>
@@ -212,7 +235,7 @@
       <li>
         <time datetime="2026-12-14">2026年12月14日</time>
         <h2>尾のしなりと、先まで折りたたむ鰓</h2>
-        <p>「個体を観察」で岩を曲がるウミウシを横から見ると、足が伸び縮みし、頭に少し遅れて尾が曲がる様子を観察できます。アオウミウシは外套膜の縁の粒模様や、背中で開閉する羽状の鰓にも注目してみてください。水面のアオミノウミウシは流れに合わせて尾がなびきます。</p>
+        <p>「拡大して追跡」で岩を曲がるウミウシを横から見ると、足が伸び縮みし、頭に少し遅れて尾が曲がる様子を観察できます。アオウミウシは外套膜の縁の粒模様や、背中で開閉する羽状の鰓にも注目してみてください。水面のアオミノウミウシは流れに合わせて尾がなびきます。</p>
       </li>
       <li>
         <time datetime="2026-12-14">2026年12月14日</time>
@@ -222,12 +245,12 @@
       <li>
         <time datetime="2026-12-14">2026年12月14日</time>
         <h2>頭を上げて探るしぐさと、種ごとの泳ぎ方</h2>
-        <p>「個体を観察」で、這い始めや途中の休止に頭を上げるしぐさと、口元の小さな突起を観察できます。泳ぐミカドウミウシの大きな外套膜の波、コノハミドリガイの左右のひだ、水面で流れを受けるアオミノウミウシの突起も見比べられます。</p>
+        <p>「拡大して追跡」で、這い始めや途中の休止に頭を上げるしぐさと、口元の小さな突起を観察できます。泳ぐミカドウミウシの大きな外套膜の波、コノハミドリガイの左右のひだ、水面で流れを受けるアオミノウミウシの突起も見比べられます。</p>
       </li>
       <li>
         <time datetime="2026-12-14">2026年12月14日</time>
         <h2>触角の動きと、羽のような鰓</h2>
-        <p>「個体を観察」で、進路に沿って頭を曲げる様子や、左右の触角が別々に動く様子を間近で見られます。アオウミウシを選んで「個体を起こす」を押すと、触角と鰓が短く縮み、ゆっくり開きます。個体ごとに違う背中の斑点も見比べてみてください。</p>
+        <p>「拡大して追跡」で、進路に沿って頭を曲げる様子や、左右の触角が別々に動く様子を間近で見られます。アオウミウシを選んで「個体を起こす」を押すと、触角と鰓が短く縮み、ゆっくり開きます。個体ごとに違う背中の斑点も見比べてみてください。</p>
       </li>
       <li>
         <time datetime="2026-12-14">2026年12月14日</time>
@@ -242,12 +265,12 @@
       <li>
         <time datetime="2026-12-10">2026年12月10日</time>
         <h2>給餌と仲間を迎えるときの動き</h2>
-        <p>「個体を観察」で、アオウミウシが頭を曲げてカイメンへ向かう様子や、アオミノウミウシがクラゲを引き寄せる様子を追えます。動きを減らす設定では追跡視点がゆっくり補正されます。「種類・個体数を変更」で砂底が混み合うと、先にいる個体が間隔を空けて仲間を迎えます。</p>
+        <p>「拡大して追跡」で、アオウミウシが頭を曲げてカイメンへ向かう様子や、アオミノウミウシがクラゲを引き寄せる様子を追えます。動きを減らす設定では追跡視点がゆっくり補正されます。「種類・個体数を変更」で砂底が混み合うと、先にいる個体が間隔を空けて仲間を迎えます。</p>
       </li>
       <li>
         <time datetime="2026-12-10">2026年12月10日</time>
         <h2>砂底に残るウミウシの跡</h2>
-        <p>砂地を這うウミウシの後ろに、足幅に沿った浅い跡が残ります。「個体を観察」で近づくと、通った道をたどれます。跡は時間とともに薄れます。</p>
+        <p>砂地を這うウミウシの後ろに、足幅に沿った浅い跡が残ります。「拡大して追跡」で近づくと、通った道をたどれます。跡は時間とともに薄れます。</p>
       </li>
       <li>
         <time datetime="2026-12-10">2026年12月10日</time>
@@ -287,7 +310,7 @@
       <li>
         <time datetime="2026-12-08">2026年12月8日</time>
         <h2>外套膜の光沢と、砂底に揺れる光</h2>
-        <p>「個体を観察」で視点を回すと、背中と外套膜の縁で光の映り方が変わります。昼と夕暮れの全景では窓側の砂や岩を流れる光と、中央の岩の根元に寄った小石を、夜には月光に縁取られた個体を観察できます。</p>
+        <p>「拡大して追跡」で視点を回すと、背中と外套膜の縁で光の映り方が変わります。昼と夕暮れの全景では窓側の砂や岩を流れる光と、中央の岩の根元に寄った小石を、夜には月光に縁取られた個体を観察できます。</p>
       </li>
       <li>
         <time datetime="2026-12-08">2026年12月8日</time>

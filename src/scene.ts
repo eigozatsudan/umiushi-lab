@@ -50,7 +50,7 @@ export async function startScene(canvas: HTMLCanvasElement, compactLayout: Media
   function renderView(time:number) {
     aquarium.seaweed.setDetail(camera)
     lighting.prepareView(camera,time,manager.specimens,snail.group,manager.feeding.food)
-    view.updateMarker(time)
+    view.updateMarker()
     renderer.render(scene,camera)
     if (onFirstFrame && !renderer.getContext().isContextLost()) {
       document.querySelector('.online')!.textContent='● SYSTEM ONLINE'

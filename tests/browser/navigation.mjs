@@ -12,12 +12,18 @@ try {
   page.on('pageerror',error=>errors.push(error.message))
   // Exercise the page and its fallback fullscreen controls independently of WebGL.
   await page.route('**/src/scene.ts*',route=>route.fulfill({
-    contentType:'text/javascript',body:'export function startScene(canvas,layout,ready) { ready() }',
+    contentType:'text/javascript',body:`
+      export function startScene(canvas,layout,ready) {
+        ready()
+        return ()=>({view:'overview',specimen:'なし',lighting:'昼',time:Date.now()})
+      }`,
   }))
   await page.addInitScript(()=>Object.defineProperty(document,'fullscreenEnabled',{value:false}))
   await page.goto('http://127.0.0.1:'+server.httpServer.address().port)
   await page.locator('#tank-status').waitFor({state:'detached'})
   const tank=page.locator('#tank')
+  assert.equal((await tank.boundingBox()).width,390)
+  assert((await tank.boundingBox()).height>300)
   const focused=locator=>locator.evaluate(el=>document.activeElement===el)
   for (const name of ['操作ガイド','更新履歴']) {
     const button=page.getByRole('button',{name,exact:true})
@@ -40,7 +46,9 @@ try {
   assert(await focused(menu))
   assert(await page.locator('#float-prey').isHidden())
 
+  await menu.tap()
   await page.getByRole('button',{name:'全画面',exact:true}).tap()
+  assert.equal(await menu.evaluate(el=>el.parentElement.open),false)
   assert(await focused(tank))
   await page.keyboard.press('Shift+Tab')
   assert(await focused(page.locator('#zoomin')))
@@ -49,9 +57,33 @@ try {
   await page.keyboard.press('Escape')
   assert(await focused(page.locator('#fullscreen')))
 
+  await page.locator('#capture').tap()
+  await page.locator('#saved-link').tap()
+  await page.waitForURL('**/#journal')
+  await page.locator('.enlarge-photo').tap()
+  const frame=page.locator('.photo-frame')
+  await page.waitForFunction(()=>document.querySelector('#journal-photo img').clientWidth===390)
+  const {x,y,width,height}=await frame.boundingBox()
+  const cdp=await page.context().newCDPSession(page)
+  const touches=distance=>[-1,1].map((sign,id)=>({x:x+width/2+sign*distance,y:y+height/2,id}))
+  const send=(type,touchPoints)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints})
+  await send('touchStart',touches(45))
+  for (let d=50;d<=90;d+=5) await send('touchMove',touches(d))
+  await send('touchEnd',[])
+  await cdp.detach()
+  assert(await frame.evaluate(el=>el.scrollWidth>700 && el.scrollLeft>130 && visualViewport.scale===1),
+    'A pinch should zoom the photograph around its centre without zooming the page')
+  await page.keyboard.press('Escape')
+  await page.reload()
+  await page.locator('#tank-status').waitFor({state:'detached'})
+  assert(await page.locator('#first-tip').evaluate(el=>el.hidden))
+
   for (const [width,height] of [[320,568],[568,320],[781,760],[1366,768]]) {
     await page.setViewportSize({width,height})
     await page.locator(width>780 ? '.bar #feed-menu' : '.observation-controls #feed-menu').waitFor()
+    for (const name of ['全景に戻る','水面から見る','目印']) {
+      assert(await page.getByRole('button',{name,exact:true}).isVisible(),name+' at '+width)
+    }
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),String(width))
     assert(await page.locator('.lighting-shortcuts').evaluate(el=>el.getBoundingClientRect().right<=innerWidth))
   }

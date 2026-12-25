@@ -109,7 +109,7 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
       const side = Math.sin(angle)
       const width = Math.sin(Math.PI*Math.floor(i/(slices+1))/rings)
       if (typeof phase==='string') {
-        const bend=phase==='head' ? -.22*T.MathUtils.smoothstep(x,-.25,1.3)
+        const bend=phase==='head' ? (surface ? .18 : -.22)*T.MathUtils.smoothstep(x,-.25,1.3)
           : surface ? .32*T.MathUtils.smoothstep(-x,.32,1.3)
           : -.18*T.MathUtils.smoothstep(-x,.08,1.3)
         pose.setZ(i,position.getZ(i)+bend)
@@ -132,16 +132,32 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
         pose.setZ(i,position.getZ(i)+.095*side*edge*Math.cos(beat))
         continue
       }
+      if (surface) {
+        // An inverted drifter bends along its spine, with the long free
+        // tail sweeping farther and later than the head.
+        const tail=T.MathUtils.smoothstep(-x,-.25,1.3)
+        const wave=phase+3.12*x
+        const sway=(.175+.16*tail)*Math.sin(wave)
+        const lift=(.115+.07*tail)*Math.cos(wave)
+        // Tilt the section with the spine. Its two flanks then travel
+        // different distances instead of sliding sideways in parallel.
+        const ring=i-i%(slices+1)
+        const y=position.getY(i)-.5*(position.getY(ring)+position.getY(ring+slices/2))
+        const z=position.getZ(i)-position.getZ(ring)
+        const tilt=3.12*(y*(.115+.07*tail)*Math.sin(wave)-z*(.175+.16*tail)*Math.cos(wave))
+        pose.setXYZ(i,x+tilt,position.getY(i)+lift,position.getZ(i)+sway)
+        continue
+      }
       // A shortening section broadens as the muscular wave travels towards the tail.
       const wave=phase+2.7*x
       // The sole shortens in sections. Its sides bulge where the foot
       // contracts, while the mantle above travels a much shorter distance.
-      const sole=surface ? 0 : width*T.MathUtils.smoothstep(-Math.cos(angle),.26,.85)
-      const swell=surface ? 0 : -(.045*width+.056*sole)*side*Math.cos(wave)
+      const sole=width*T.MathUtils.smoothstep(-Math.cos(angle),.26,.85)
+      const swell=-(.045*width+.056*sole)*side*Math.cos(wave)
       const flutter = (dancer ? .11 : .08)*width*side**4*Math.sin(phase + 4*x + side)
       // Roll the leaf folds towards the dorsal groove in a staggered wave.
       const roll=leaf ? width*side**6*(1-T.MathUtils.smoothstep(x,.25,.76))*Math.sin(phase+3*x+.7*side) : 0
-      const sweep=(surface ? .13 : .095+.045*x*x)*Math.sin(phase+1.8*x)
+      const sweep=(.095+.045*x*x)*Math.sin(phase+1.8*x)
       pose.setXYZ(i,x+(.045+.085*sole)*Math.sin(wave),position.getY(i)+.016*Math.cos(wave)+flutter+.09*roll,
         position.getZ(i)+sweep+swell-.145*side*roll)
     }
@@ -159,7 +175,7 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
   addPose(0)
   addPose(Math.PI/2)
   addPose('tail')
-  if (!surface) addPose('head')
+  addPose('head')
   if (dancer) {
     addPose(0,'swim')
     addPose(Math.PI/2,'swim')
@@ -182,7 +198,7 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
   function supportAppendage(joint:T.Group, mesh:T.Mesh,retractable=false) {
     supports.set(joint,{triangle:anchors[appendages.indexOf(joint)].triangle,mesh,retractable})
   }
-  const fans = new Map<T.Group, {side: number, mesh: T.Mesh}>()
+  const fans = new Map<T.Group, {side: number, row: number, mesh: T.Mesh}>()
   // Sample the same triangle in every morph so the roots follow the moving skin.
   function mountOnBody(u: number, v: number, inset: number) {
     const row = u*rings, column = T.MathUtils.euclideanModulo(v,1)*slices
@@ -234,7 +250,7 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
       const joint=mountOnBody(x/2.6+.5,side*.155,.023)
       const mesh = new T.Mesh(fan,skin)
       joint.add(mesh)
-      fans.set(joint,{side,mesh})
+      fans.set(joint,{side,row:i,mesh})
       if(!surface) supportAppendage(joint,mesh)
     }
   }else if(!leaf){
@@ -267,13 +283,13 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
   }
   let movingSupports=false, probe=0
   function poseBody(phase: number, strength = 1, crossflow = 0, grasp = 0, steering = 0, reflex=0,
-    motion?:{probe?:number,stroke?:number,tailTurn?:number}) {
+    motion?:{probe?:number,stroke?:number,tailTurn?:number,fanPulse?:readonly number[]}) {
     // Keep the planted foot still during rest. Gills can continue to breathe.
-    const gait = surface ? strength : Math.max(0,(strength-.08)/.92)
+    const gait = surface ? strength*(1-.68*grasp) : Math.max(0,(strength-.08)/.92)
     body.morphTargetInfluences![0] = gait*Math.cos(phase)
     body.morphTargetInfluences![1] = gait*Math.sin(phase)
     body.morphTargetInfluences![2]=motion?.tailTurn ?? (surface ? crossflow : steering)
-    if (!surface) body.morphTargetInfluences![3]=steering
+    body.morphTargetInfluences![3]=steering
     probe=motion?.probe ?? 0
     const stroke=motion?.stroke ?? 0
     if (dancer) {
@@ -341,19 +357,23 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
         joint.rotation.z=gait*.16*Math.sin(wave)+.24*reflex
         fan.mesh.morphTargetInfluences![0]=T.MathUtils.lerp(gait*(.4+.36*Math.sin(wave-.8)),1,reflex)
       } else if (fan) {
-        const {side,mesh} = fan
-        const wave = 3*phase + 1.8*anchor.x + side*.28
-        // Fold the upstream fan while the opposite fingers open in the current.
-        const curl=.5+Math.min(.5,strength)*Math.sin(wave)
+        const {side,row,mesh} = fan
+        const pulse=motion?.fanPulse?.[row] ?? reflex
+        const wave=phase+.65*anchor.x+side*.09
+        // The tips lag behind each sweep. Draw in the upstream fingers
+        // first, then open them again as the water runs off the fan.
         const flow=side*crossflow*(1-grasp)
-        mesh.morphTargetInfluences![0]=T.MathUtils.lerp(curl,flow>0 ? 1 : 0,.58*Math.abs(flow))
-        joint.rotation.y = .19*crossflow + side*strength*.52*Math.cos(wave)
-        joint.rotation.x += side*strength*.22*Math.sin(wave)
-        joint.rotation.y+=side*.32*reflex*(1-grasp)
-        if (anchor.x>0) {
-          joint.rotation.y+=side*grasp*1.12
-          joint.rotation.x-=side*grasp*.48
-        }
+        const curl=.5-Math.min(.5,strength)*Math.cos(wave+.36)
+        const fold=T.MathUtils.lerp(curl,flow>0 ? 1 : 0,.58*Math.abs(flow))
+        const sweep=.24*crossflow+side*(-.76*strength*Math.sin(wave+.48)-.53*pulse)
+        const flex=joint.rotation.x+side*(strength*.4*Math.cos(wave)+.38*pulse)
+        // Only the front pair cups the meal. Keep their grip independent
+        // of the current while the other two pairs continue balancing.
+        const grip=row===0 ? grasp : 0
+        mesh.scale.setScalar(1-.13*grip-.16*pulse*(1-grip))
+        mesh.morphTargetInfluences![0]=T.MathUtils.lerp(T.MathUtils.lerp(fold,1,pulse),.16,grip)
+        joint.rotation.y=T.MathUtils.lerp(sweep,side*1.38,grip)
+        joint.rotation.x=T.MathUtils.lerp(flex,-side*.12,grip)
       }
     })
   }

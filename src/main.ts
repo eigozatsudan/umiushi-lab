@@ -25,6 +25,8 @@ function setupObservationControls() {
 
 function setupMenus() {
   const feed=document.querySelector<HTMLDetailsElement>('#feed-menu')!
+  // Leave placement mode before its controls disappear outside the viewport.
+  document.getElementById('fullscreen')!.addEventListener('click',()=>{feed.open=false})
   document.querySelectorAll<HTMLButtonElement>('nav button[aria-controls]').forEach(button=>{
     const dialog=document.getElementById(button.getAttribute('aria-controls')!) as HTMLDialogElement
     button.onclick=()=>{
@@ -41,6 +43,22 @@ function setupMenus() {
       feed.querySelector('summary')!.focus()
     }
   })
+}
+
+function showFirstTip() {
+  const tip=document.getElementById('first-tip')!
+  const key='umiushi-selection-tip-seen'
+  try { if (localStorage.getItem(key)) return } catch { /* Storage is optional. */ }
+  tip.hidden=false
+  const layout=document.querySelector<HTMLElement>('.layout')!
+  function dismiss() {
+    tip.hidden=true
+    layout.removeEventListener('click',dismiss)
+    layout.removeEventListener('change',dismiss)
+    try { localStorage.setItem(key,'1') } catch { /* Dismiss for this page only. */ }
+  }
+  layout.addEventListener('click',dismiss)
+  layout.addEventListener('change',dismiss)
 }
 
 async function openAquarium() {
@@ -62,6 +80,7 @@ async function openAquarium() {
     capture = await startScene(canvas,compactLayout,()=>{
       status.remove()
       controls.forEach(control=>control.inert=false)
+      showFirstTip()
     })
   } catch(error) {
     console.error(error)

@@ -65,7 +65,7 @@ try {
   await page.getByRole('button',{name:'夜',exact:true}).tap()
   await page.getByRole('button',{name:'水面にクラゲを浮かべる'}).tap()
   assert.equal(await page.locator('#specimen-select').inputValue(),'#006')
-  await page.getByRole('button',{name:'個体を観察',exact:true}).tap()
+  await page.getByRole('button',{name:'食事を追跡',exact:true}).tap()
   await page.waitForFunction(()=>document.querySelector('#prey-status').textContent.includes('突起で'),undefined,{timeout:90000})
   await page.waitForFunction(()=>document.querySelector('#prey-status').textContent.includes('クラゲを食べ終え'),undefined,{timeout:90000})
   await menu.tap()

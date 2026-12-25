@@ -15,6 +15,7 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
   const {tank}=aquarium
   const {roots,surfaceSwimmer}=manager
   let following=false
+  let tracked:Specimen|undefined
   const movement=new T.Vector3()
   const camera=new T.PerspectiveCamera(35,1,.1,80)
   camera.position.set(3.4,4.1,9.4)
@@ -48,9 +49,13 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
   const foodBounds=new T.Box3(), combinedBounds=new T.Box3()
   function measureSpecimen(selected:Specimen) {
     const {center,corners}=selected.viewBounds()
-    const {jelly}=manager.feeding
-    if (jelly?.eater===selected) {
-      foodBounds.setFromObject(jelly.meal.food)
+    const {jelly,sponge}=manager.feeding
+    foodBounds.makeEmpty()
+    if (jelly?.eater===selected) foodBounds.setFromObject(jelly.meal.food)
+    if (sponge?.eater===selected && sponge.meal.stage==='eating') {
+      for (const lobe of sponge.meal.food.children) if (lobe.visible) foodBounds.expandByObject(lobe)
+    }
+    if (!foodBounds.isEmpty()) {
       combinedBounds.setFromPoints(corners).translate(center).union(foodBounds)
       for (const corner of corners) corner.add(center)
       for (const x of [foodBounds.min.x,foodBounds.max.x]) for (const y of [foodBounds.min.y,foodBounds.max.y]) {
@@ -72,19 +77,17 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
   const focusButton=document.getElementById('focus')!
   const focusLabel=focusButton.querySelector('span')!
   const marker=document.getElementById('specimen-marker')!
+  const markerToggle=document.querySelector<HTMLButtonElement>('#marker-toggle')!
   const markerBounds=new T.Box2(), screenPoint=new T.Vector2()
-  let markerUntil=0
-  function indicateSelection(selected:Specimen) {
-    marker.textContent=selected.id
-    markerUntil=performance.now()+2400
+  let showMarker=true
+  markerToggle.onclick=()=>{
+    showMarker=!showMarker
+    markerToggle.setAttribute('aria-pressed',String(showMarker))
+    updateMarker()
   }
-  function updateMarker(time:number) {
+  function updateMarker() {
     const {selected}=manager
-    if (!markerUntil || !selected) return
-    if (following || time>=markerUntil) {
-      clearMarker()
-      return
-    }
+    if (!selected || following || !showMarker) return clearMarker()
     markerBounds.makeEmpty()
     camera.updateMatrixWorld()
     const width=canvas.clientWidth, height=canvas.clientHeight
@@ -98,8 +101,10 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
     const anchorX=(Math.max(0,min.x)+Math.min(width,max.x))/2
     const labelWidth=marker.offsetWidth, labelHeight=marker.offsetHeight
     const left=T.MathUtils.clamp(anchorX-labelWidth/2,2,width-labelWidth-2)
-    const below=min.y-labelHeight-6<2
-    const top=below ? max.y+6 : min.y-labelHeight-6
+    // Leave room for the live indicator and fullscreen button in the corners.
+    const nearTools=left<148 || left+labelWidth>width-64
+    const below=min.y-labelHeight-9<(nearTools ? 60 : 2)
+    const top=below ? max.y+9 : min.y-labelHeight-9
     marker.classList.toggle('below',below)
     marker.style.left=left+'px'
     marker.style.top=T.MathUtils.clamp(top,2,height-labelHeight-2)+'px'
@@ -121,9 +126,20 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
     waterlineButton.setAttribute('aria-pressed',String(active))
     controls.maxPolarAngle=active ? waterlinePolarLimit : defaultPolarLimit
   }
+  function updateActions() {
+    const {selected,feeding}=manager
+    const {sponge,jelly}=feeding
+    const dining=selected && (jelly?.eater===selected || (sponge?.eater===selected &&
+      !sponge.meal.waiting && (sponge.meal.stage==='approaching' || sponge.meal.stage==='eating')))
+    const label=following ? '追跡を終了' : dining ? '食事を追跡' : '拡大して追跡'
+    if (focusLabel.textContent!==label) focusLabel.textContent=label
+    const disabled=following || !selected
+    if (markerToggle.disabled!==disabled) markerToggle.disabled=disabled
+  }
   function reset(atWaterline=false){
     stopOrbit()
     following=false
+    tracked=undefined
     search=undefined
     turnTo=undefined
     autoView=false
@@ -143,7 +159,7 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
     controls.update()
     viewName.textContent=atWaterline ? '水面ビュー' : ''
     focusButton.setAttribute('aria-pressed','false')
-    focusLabel.textContent='個体を観察'
+    updateActions()
   }
   function resize(){
     const {width,height}=canvas.getBoundingClientRect()
@@ -174,6 +190,7 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
   waterlineButton.onclick=()=>reset(!waterlineView)
   function startSearch(selected:Specimen,center:T.Vector3,from:T.Vector3,allowHidden:number) {
     const samples=selected.viewSamples()
+    if (!foodBounds.isEmpty()) samples.push(foodBounds.getCenter(new T.Vector3()))
     return startObservationSearch(center.clone(),specimenDistance,from.clone(),samples,
       sightLines(selected.slug),samples.length-allowHidden)
   }
@@ -199,12 +216,18 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
     }
     checkViewIn=0
   })
+  // The jelly is held underneath the head. Look across the open side of
+  // the front fans so the body doesn't hide the bell from above.
+  function mealDirection(selected:Specimen) {
+    return new T.Vector3(.48,.12,1).normalize().applyAxisAngle(camera.up,selected.slug.rotation.y)
+  }
   function focus(){
     const {selected}=manager
     if (!selected) return
     stopOrbit()
     setWaterline(false)
     following=true
+    tracked=selected
     previouslyObscured=false
     viewZoom.reset()
     controls.minDistance=1.1
@@ -214,8 +237,8 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
     tank.updateWorldMatrix(true,true)
     // Look across the head and tail, with enough elevation to separate paired folds and cerata.
     const elevation = selected.drift ? 2.3 : selected.kind==='leaf' ? 1.5 : .85
-    const preferred = new T.Vector3(.28,elevation,1).normalize()
-      .applyAxisAngle(camera.up,selected.slug.rotation.y)
+    const preferred = manager.feeding.jelly?.eater===selected ? mealDirection(selected)
+      : new T.Vector3(.28,elevation,1).normalize().applyAxisAngle(camera.up,selected.slug.rotation.y)
     search=startSearch(selected,controls.target,preferred,0)
     const complete=search.advance()
     const clear=search.direction
@@ -227,7 +250,8 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
     controls.update()
     viewName.textContent=selected.id+' を追跡中'
     focusButton.setAttribute('aria-pressed','true')
-    focusLabel.textContent='追跡を終了'
+    updateActions()
+    clearMarker()
   }
   focusButton.onclick=()=>{
     if (following) reset()
@@ -266,7 +290,8 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
     if (!search && !turnTo && checkViewIn<=0) {
       measureSpecimen(selected)
       targetCenter.copy(selected.slug.position).add(centerOffset)
-      search=startSearch(selected,targetCenter,viewOffset,1)
+      const direction=!reduced.matches && manager.feeding.jelly?.eater===selected ? mealDirection(selected) : viewOffset
+      search=startSearch(selected,targetCenter,direction,1)
     }
     if (search && search.advance()) {
       const clear=search.direction
@@ -293,15 +318,15 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
   }
 
   function clearMarker() {
-    marker.hidden=true
-    markerUntil=0
+    if (!marker.hidden) marker.hidden=true
   }
   function selectionChanged() {
+    updateActions()
+    marker.textContent=manager.selected?.id ?? ''
     if (!manager.selected) {
       if (following) reset()
       clearMarker()
-    } else if (following) focus()
-    else indicateSelection(manager.selected)
+    } else if (following && (tracked!==manager.selected || autoView)) focus()
   }
   function rosterChanged() {
     search=undefined
@@ -309,6 +334,7 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
     checkViewIn=0
   }
   function advance(seconds:number) {
+    updateActions()
     const {selected}=manager
     if(following && selected){
       movement.subVectors(selected.slug.position,movement)
