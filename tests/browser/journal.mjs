@@ -46,7 +46,8 @@ try {
     const {setupObservationJournal}=await import('/src/observationJournal.ts')
     const canvas=document.querySelector('#tank')
     let shot=0
-    setupObservationJournal(canvas,()=>({view:'specimen',specimen:'撮影した個体'+(++shot),time:300+shot,lighting:'夜'}))
+    const connectCamera=setupObservationJournal(canvas)
+    connectCamera(()=>({view:'specimen',specimen:'撮影した個体'+(++shot),time:300+shot,lighting:'夜'}))
     const button=document.querySelector('#capture')
     if (button.disabled) throw new Error('History is blocking capture')
     button.click()

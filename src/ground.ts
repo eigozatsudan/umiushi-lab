@@ -1,5 +1,25 @@
 import * as T from 'three'
 
+// Each vertical plane bounds a colony or the complete sway of a clump in one direction.
+// The two morph weights are cos(t) and sin(t), so their largest combined
+// displacement along the normal is the length of the two projections.
+export function footprintPlanes(mesh:T.Mesh,first=0,end=mesh.geometry.getAttribute('position').count) {
+  const rest=mesh.geometry.getAttribute('position')
+  const [a,b]=mesh.geometry.morphAttributes.position ?? []
+  return Array.from({length:16},(_,i)=>{
+    const angle=i*2*Math.PI/16
+    const normal=new T.Vector3(Math.cos(angle),0,Math.sin(angle))
+    let limit=-Infinity
+    for (let j=first;j<end;j++) {
+      const mid=normal.x*rest.getX(j)+normal.z*rest.getZ(j)
+      const waveA=a ? normal.x*a.getX(j)+normal.z*a.getZ(j) : 0
+      const waveB=b ? normal.x*b.getX(j)+normal.z*b.getZ(j) : 0
+      limit=Math.max(limit,mid+(a ? Math.hypot(waveA,waveB) : 0))
+    }
+    return new T.Plane(normal,-(normal.dot(mesh.position)+limit))
+  })
+}
+
 // Rasterize the upper surface once. Each triangle contributes its highest
 // possible height in the cell, so narrow pebbles also support the foot.
 export function createGroundHeight(surfaces: T.Mesh[]) {
@@ -56,6 +76,16 @@ export function createGroundHeight(surfaces: T.Mesh[]) {
     const k=z*width+x
     corners[k]=Math.max(heights[k],heights[k-1],heights[k-width],heights[k-width-1])
   }
+  // A turning mantle can sweep sideways over a vertical edge in a single
+  // frame. Approach steep faces gradually without lowering any support.
+  const step=cell*2.5
+  for (let z=0;z<depth;z++) {
+    const row=z*width
+    for (let i=row+1;i<row+width;i++) corners[i]=Math.max(corners[i],corners[i-1]-step)
+    for (let i=row+width-2;i>=row;i--) corners[i]=Math.max(corners[i],corners[i+1]-step)
+  }
+  for (let i=width;i<corners.length;i++) corners[i]=Math.max(corners[i],corners[i-width]-step)
+  for (let i=corners.length-width-1;i>=0;i--) corners[i]=Math.max(corners[i],corners[i+width]-step)
   function heightAt(x:number,z:number) {
     const gx=T.MathUtils.clamp((x-bounds.min.x)/cell,0,width-2)
     const gz=T.MathUtils.clamp((z-bounds.min.z)/cell,0,depth-2)

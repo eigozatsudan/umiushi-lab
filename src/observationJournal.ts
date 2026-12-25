@@ -100,7 +100,9 @@ async function readPage(before:PagePosition|undefined,onBlocked:()=>void) {
   return {records,next,hasMore,skipped}
 }
 
-export function setupObservationJournal(canvas:HTMLCanvasElement, capture?:CaptureObservation) {
+export function setupObservationJournal(canvas:HTMLCanvasElement) {
+  let capture:CaptureObservation|undefined
+  let offline=false, loaded=false
   const button = document.querySelector<HTMLButtonElement>('#capture')!
   const gallery = document.getElementById('observation-cards')!
   const status = document.getElementById('journal-status')!
@@ -262,7 +264,8 @@ export function setupObservationJournal(canvas:HTMLCanvasElement, capture?:Captu
       more.hidden=!page.hasMore
       more.textContent='過去の記録を表示'
       historyStatus.textContent=skipped ? skipped+'件の観察カードを読み込めませんでした。' : ''
-      if (!capture) status.textContent=gallery.childElementCount || skipped ? '' : '保存された観察カードはありません。'
+      loaded=true
+      if (offline) showOfflineStatus()
     } catch {
       historyStatus.textContent='保存された観察カードを読み込めませんでした。'
       more.hidden=false
@@ -276,9 +279,11 @@ export function setupObservationJournal(canvas:HTMLCanvasElement, capture?:Captu
   more.onclick=loadPage
   void loadPage()
 
-  if (!capture) return
-  button.disabled = false
+  function showOfflineStatus() {
+    status.textContent=loaded && !gallery.childElementCount && !skipped ? '保存された観察カードはありません。' : ''
+  }
   button.onclick = async ()=>{
+    if (!capture) return
     const number=++captureNumber
     hideLink()
     window.clearTimeout(feedbackTimer)
@@ -324,5 +329,12 @@ export function setupObservationJournal(canvas:HTMLCanvasElement, capture?:Captu
         },2400)
       }
     }
+  }
+  return (camera:CaptureObservation|undefined)=>{
+    capture=camera
+    offline=!camera
+    button.disabled=offline
+    if (offline) showOfflineStatus()
+    if (migrationBlocked) showMigrationWait()
   }
 }

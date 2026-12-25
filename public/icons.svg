@@ -1,4 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg">
+  <symbol id="music" viewBox="0 0 24 24">
+    <path d="M9 18V5l12-2v13M9 9l12-2"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="18" cy="16" rx="3" ry="2.5"/>
+  </symbol>
   <symbol id="camera" viewBox="0 0 24 24">
     <path d="M4 6.5h3l1.7-3h6.6l1.7 3h3a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-10a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="4"/>
   </symbol>
@@ -28,6 +31,9 @@
   </symbol>
   <symbol id="night" viewBox="0 0 24 24">
     <path d="M20.8 14.1A9 9 0 1 1 9.9 3.2a8 8 0 0 0 10.9 10.9ZM17.5 3v5M15 5.5h5"/>
+  </symbol>
+  <symbol id="fish" viewBox="0 0 24 24">
+    <path d="M2 12c3-5 9.5-7.4 15 .1C11.5 17.5 5 17 2 12Zm15 .1 5-4.6v9l-5-4.4ZM8.4 8l2-3.2 4 4M9 16l2.7 2.7 1.5-3.4"/><circle cx="6.4" cy="11.6" r=".55"/>
   </symbol>
   <symbol id="food" viewBox="0 0 24 24">
     <path d="M2 13h20c-.8 5.5-4.2 8-10 8S2.8 18.5 2 13ZM7 13a2.5 2.5 0 0 1 5 0m1 0a3 3 0 0 1 6 0"/><circle cx="6" cy="7" r="1.4"/><circle cx="14" cy="4.5" r="1.7"/>

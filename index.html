@@ -25,7 +25,7 @@
     <dl class="environment" aria-label="水槽環境">
       <div><dt><svg class="icon" aria-hidden="true"><use href="/icons.svg#temperature"/></svg>水温</dt><dd>24.0 <small>°C</small></dd></div>
       <div><dt><svg class="icon" aria-hidden="true"><use href="/icons.svg#salinity"/></svg>塩分濃度</dt><dd>34.0 <small>‰</small></dd></div>
-      <div><dt><svg class="icon" aria-hidden="true"><use href="/icons.svg#population"/></svg>個体数</dt><dd><span id="population-count">—</span> <small>匹</small></dd></div>
+      <div><dt><svg class="icon" aria-hidden="true"><use href="/icons.svg#population"/></svg>ウミウシ</dt><dd><span id="population-count">—</span> <small>匹</small></dd></div>
     </dl>
   </div>
   <div class="layout">
@@ -46,7 +46,23 @@
         <canvas id="tank" inert tabindex="0" aria-label="観察水槽" aria-keyshortcuts="Plus - =" aria-describedby="first-tip tank-controls"></canvas>
         <span id="specimen-marker" hidden aria-hidden="true"></span>
         <div class="hud"><strong>LIVE</strong><span>TANK 01</span></div>
-        <button id="fullscreen" title="全画面" aria-controls="viewport" inert><svg class="icon" aria-hidden="true"><use href="/icons.svg#expand"/></svg><svg class="icon" aria-hidden="true"><use href="/icons.svg#collapse"/></svg><span class="sr-only">全画面</span></button>
+        <div class="viewport-actions" inert>
+          <button id="music-toggle" aria-pressed="false" title="「水のゆりかご」を再生">
+            <svg class="icon" aria-hidden="true"><use href="/icons.svg#music"/></svg>音楽<span aria-hidden="true">OFF</span>
+          </button>
+          <details id="music-picker">
+            <summary aria-label="曲を選ぶ" title="曲を選ぶ"><svg class="icon" aria-hidden="true"><use href="/icons.svg#down"/></svg></summary>
+            <div id="music-list" role="group" aria-label="水槽の音楽">
+              <button value="mizu-no-yurikago"><span>水のゆりかご</span><small>ピアノ</small><time datetime="PT1M36S">1:36</time></button>
+              <button value="sango-no-kokage"><span>珊瑚の木陰</span><small>アコースティックギター</small><time datetime="PT1M30S">1:30</time></button>
+              <button value="tsukiakari-no-umi"><span>月あかりの海</span><small>シンセとチェロ</small><time datetime="PT1M30S">1:30</time></button>
+              <label><input type="checkbox" id="music-sequence">3曲を順番に再生</label>
+            </div>
+          </details>
+          <audio id="music" loop preload="none"></audio>
+          <p id="music-status" role="status"></p>
+          <button id="fullscreen" title="全画面" aria-controls="viewport"><svg class="icon" aria-hidden="true"><use href="/icons.svg#expand"/></svg><svg class="icon" aria-hidden="true"><use href="/icons.svg#collapse"/></svg><span class="sr-only">全画面</span></button>
+        </div>
         <div class="zoom" inert>
           <button id="zoomout" title="縮小（−キー）" aria-label="縮小"><svg class="icon" aria-hidden="true"><use href="/icons.svg#minus"/></svg></button>
           <button id="zoomin" title="拡大（＋キー）" aria-label="拡大"><svg class="icon" aria-hidden="true"><use href="/icons.svg#plus"/></svg></button>
@@ -60,6 +76,7 @@
           <button id="reset" aria-label="全景に戻る" title="視点をリセット"><svg class="icon" aria-hidden="true"><use href="/icons.svg#reset"/></svg><span>全景<span class="long-label">に戻る</span></span></button>
           <button id="waterline" aria-label="水面から見る" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="/icons.svg#water"/></svg><span>水面<span class="long-label">から見る</span></span></button>
           <button id="marker-toggle" aria-pressed="true" title="選んだ個体の目印を表示"><svg class="icon" aria-hidden="true"><use href="/icons.svg#target"/></svg>目印</button>
+          <button id="fish-toggle" aria-pressed="true" title="小魚の表示を切り替える（追跡中は自動で非表示）"><svg class="icon" aria-hidden="true"><use href="/icons.svg#fish"/></svg>小魚</button>
         </div>
         <div id="tank-controls">
           <svg class="icon" aria-hidden="true"><use href="/icons.svg#mouse"/></svg>
@@ -161,6 +178,8 @@
         <div><dt>移動</dt><dd>右ドラッグ、2本指でスライド、または Shift ＋ 矢印キー</dd></div>
       </dl>
       <p>キー操作は水槽を選択してから使えます。「全景に戻る」で最初の視点に戻ります。</p>
+      <p>水槽右上の「音楽」の横にある「⌄」で曲を選び、「音楽」で再生・一時停止します。「3曲を順番に再生」にチェックを入れると、選んだ曲から順に繰り返し流れます。チェックを外すと今の曲を繰り返します。ページを開いたときはOFFです。</p>
+      <p>「小魚」で3匹の魚を表示・非表示にできます。魚をタップすると、その魚が先に泳ぎ出し、ほかの2匹も少し遅れて反応します。ウミウシの追跡中は小魚が一時的に隠れます。</p>
       <h3>個体を追いかける</h3>
       <p>ウミウシをタップするか、個体名の左右の矢印で選びます。「目印」で水槽内の番号を表示・非表示にできます。「拡大して追跡」を押すと、選んだ個体に近づきます。追跡中も矢印で別の個体に切り替えられます。「追跡を終了」で全景に戻ります。</p>
       <h3>夜の観察と給餌</h3>
@@ -172,6 +191,62 @@
   <dialog id="updates" class="info-dialog release-notes" aria-labelledby="updates-title">
     <div class="dialog-heading"><h2 id="updates-title"><svg class="icon" aria-hidden="true"><use href="/icons.svg#history"/></svg>更新履歴</h2><form method="dialog"><button aria-label="閉じる" autofocus><svg class="icon" aria-hidden="true"><use href="/icons.svg#close"/></svg></button></form></div>
     <ol class="dialog-body" aria-label="機能追加の記録">
+      <li>
+        <time datetime="2026-12-25">2026年12月25日</time>
+        <h2>サンゴをよけて餌に向かうアオウミウシ</h2>
+        <p>「餌を置く」で岩を選び、「食事を追跡」を押すと、アオウミウシがサンゴを回り込み、急な岩場でゆっくり向きを変える様子を観察できます。</p>
+      </li>
+      <li>
+        <time datetime="2026-12-25">2026年12月25日</time>
+        <h2>串本の浅い海をイメージした岩場</h2>
+        <p>「全景」で水槽をドラッグすると、海藻が揺れる岩棚や、段々に広がるテーブルサンゴを横から見られます。手前の砂地に近づいて、岩のすき間を通るウミウシや、筒状のカイメンも探してみてください。</p>
+      </li>
+      <li>
+        <time datetime="2026-12-25">2026年12月25日</time>
+        <h2>光を返すうろこと透き通るひれ</h2>
+        <p>「全景」で小魚が手前に来たら、水槽右下の「＋」で拡大してみてください。体をひねるときにうろこが光り、泳ぎを緩めると、胸びれで水をかきながら口とえらを小さく動かす様子が見えます。</p>
+      </li>
+      <li>
+        <time datetime="2026-12-25">2026年12月25日</time>
+        <h2>水槽の音楽を3曲から選べるように</h2>
+        <p>水槽右上の「音楽」の横にある「⌄」から、ギターの「珊瑚の木陰」と、シンセとチェロの「月あかりの海」を選べます。「3曲を順番に再生」で、ピアノの「水のゆりかご」と合わせて続けて聴けます。</p>
+      </li>
+      <li>
+        <time datetime="2026-12-25">2026年12月25日</time>
+        <h2>ガラスの縁で囲む全画面表示</h2>
+        <p>水槽右上の「全画面」を押すと、角を丸めた細い紺色の縁が付きます。スマホでも映像を広く見られるように、画面の大きさに合わせて縁の幅が変わります。</p>
+      </li>
+      <li>
+        <time datetime="2026-12-25">2026年12月25日</time>
+        <h2>音楽を聴きながら水槽を眺める</h2>
+        <p>水槽右上の「音楽」で、ピアノの音がゆっくりと響くオリジナル曲「水のゆりかご」を再生できます。全画面でも同じボタンでON／OFFを切り替えられます。</p>
+      </li>
+      <li>
+        <time datetime="2026-12-25">2026年12月25日</time>
+        <h2>一定の倍率でウミウシを追跡</h2>
+        <p>「拡大して追跡」で、触角や鰓が揺れても倍率を保ったまま観察できます。体が画面の端に近づくとカメラが少し引き、その距離を保ちます。追跡中も ＋ / − やピンチで倍率を変えられます。</p>
+      </li>
+      <li>
+        <time datetime="2026-12-25">2026年12月25日</time>
+        <h2>先頭を交代しながら泳ぐ小魚</h2>
+        <p>「全景」で、胸びれを動かして漂う魚を仲間が追い越したり、広がった3匹がまた集まったりする様子を観察できます。1匹をタップすると、その魚から順に群れが加速します。</p>
+      </li>
+      <li>
+        <time datetime="2026-12-25">2026年12月25日</time>
+        <h2>泳ぐウミウシに道をゆずる小魚</h2>
+        <p>「全景」でミカドウミウシが泳ぎ出すと、近くの小魚が速度を落として上を通ります。「水面」ではアオミノウミウシが腹足を波に沿わせて漂う様子を観察できます。</p>
+        <p>水槽の準備中でも画面上の「観察スケッチ」から写真を開けます。写真の拡大中や水槽が画面外にある間は動きが止まり、水槽に戻ると再開します。</p>
+      </li>
+      <li>
+        <time datetime="2026-12-25">2026年12月25日</time>
+        <h2>水槽の中層を泳ぐ小魚が仲間入り</h2>
+        <p>水槽の下の「小魚」で3匹の群れを表示・非表示にできます。魚をタップすると、尾びれを速く振って泳ぎます。ウミウシを追跡するときは自動で隠れます。</p>
+      </li>
+      <li>
+        <time datetime="2026-12-25">2026年12月25日</time>
+        <h2>水面に漂う姿と、外套膜を広げて泳ぐ姿を見比べる</h2>
+        <p>「拡大して追跡」でミカドウミウシを横から見ると、体をしならせながら左右の縁に波を送る様子が見えます。アオミノウミウシには「餌を置く」からクラゲを浮かべてみてください。尾を水面に残し、頭を下げて食べます。砂底では、ウミウシが足を伸び縮みさせながら頭を左右に向けて進みます。</p>
+      </li>
       <li>
         <time datetime="2026-12-25">2026年12月25日</time>
         <h2>目印を頼りに、泳ぎや食事を間近で観察</h2>

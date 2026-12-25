@@ -123,13 +123,14 @@ h2 { gap: 10px; font-size: 17px; letter-spacing: .035em; }
 }
 #specimen-marker.below::after { top: auto; bottom: 100%; }
 .tap-ripple { width: 20px; height: 20px; border: 1.5px solid #dcfff8; border-radius: 50%; opacity: 0; }
-.hud, #fullscreen, .zoom, #viewname, #first-tip, #saved-link {
-  position: absolute; display: flex; align-items: center; border-radius: 9px;
+.hud, .viewport-actions, .zoom, #viewname, #first-tip, #saved-link { position: absolute; }
+.hud, .viewport-actions > button, #music-picker summary, #music-status, .zoom, #viewname, #first-tip, #saved-link {
+  display: flex; align-items: center; border-radius: 9px;
   color: white; background: #071521d9; border: 1px solid #cde9fa36; backdrop-filter: blur(8px);
 }
-.hud, #fullscreen { top: max(14px, env(safe-area-inset-top)); }
+.hud, .viewport-actions { top: max(14px, env(safe-area-inset-top)); }
 .hud, #viewname, #first-tip { left: max(14px, env(safe-area-inset-left)); }
-#fullscreen, .zoom { right: max(14px, env(safe-area-inset-right)); }
+.viewport-actions, .zoom { right: max(14px, env(safe-area-inset-right)); }
 .zoom, #viewname, #first-tip { bottom: max(14px, env(safe-area-inset-bottom)); }
 .hud { gap: 10px; min-height: 32px; padding: 0 11px; font: 11px/1.1 var(--mono); letter-spacing: .08em; }
 .hud strong { display: flex; align-items: center; gap: 7px; color: #88f2d8; }
@@ -143,15 +144,51 @@ h2 { gap: 10px; font-size: 17px; letter-spacing: .035em; }
   color: var(--mint); background: #08252df5; text-decoration: underline; text-underline-offset: 3px;
 }
 .viewport:fullscreen #saved-link, .tank-expanded #saved-link { display: none; }
+.viewport-actions { display: flex; z-index: 1; }
+#music-toggle { gap: 6px; padding: 0 10px; font-size: 13px; border-radius: 9px 0 0 9px; }
+#music-toggle span { width: 3ch; font: bold 11px/1 var(--mono); color: #c2d1dc; }
+#music-toggle[aria-pressed="true"] { background: #07322fee; border-color: #58c6b6; color: var(--mint); }
+#music-toggle[aria-pressed="true"] span { color: inherit; }
+#music-picker { margin-right: 8px; }
+#music-picker summary { width: 40px; height: 100%; padding: 0; border-left: 0; border-radius: 0 9px 9px 0; }
+#music-picker[open] summary { color: var(--mint); background: #123c41; }
+#music-list {
+  position: absolute; top: calc(100% + 7px); right: 0; width: 242px;
+  max-height: calc(min(var(--stage), 100dvh - 60px) - 72px); overflow-y: auto; overscroll-behavior: contain;
+  background: #0b1926f7; border: 1px solid #446071; border-radius: 12px; padding: 5px;
+  box-shadow: 0 8px 20px #04101c55;
+}
+#music-list button {
+  display: grid; width: 100%; grid-template-columns: 18px 1fr auto; gap: 1px 8px;
+  text-align: left; padding: 5px 9px; background: transparent; border-color: transparent; font-size: 13px;
+}
+#music-list button[aria-pressed="true"] { background: var(--accent); }
+#music-list button:hover { border-color: #488681; }
+#music-list button::before { content: ''; grid-area: 1 / 1 / 3; }
+#music-list button[aria-pressed="true"]::before {
+  width: 12px; height: 6px; border: solid currentColor; border-width: 0 0 2px 2px; transform: rotate(-45deg);
+}
+#music-list small { grid-area: 2 / 2; color: #b2c9d6; font-size: 11px; font-weight: 400; }
+#music-list time { grid-area: 1 / 3 / 3; color: #b2c9d6; font: 12px var(--mono); }
+#music-list label {
+  display: flex; gap: 9px; align-items: center; min-height: 44px; margin-top: 4px; padding-inline: 9px;
+  border-top: 1px solid #2c4557; font-size: 13px; cursor: pointer;
+}
+#music-sequence { width: 16px; height: 16px; margin: 0; accent-color: var(--mint); }
+#music-status {
+  position: absolute; top: calc(100% + 8px); right: 0; width: max-content; max-width: 264px;
+  padding: 7px 10px; font-size: 12px; pointer-events: none;
+}
+#music-status:empty, #music-picker[open] ~ #music-status { display: none; }
 #fullscreen, .zoom button { width: 40px; padding: 0; }
-#fullscreen:hover, .zoom button:hover { color: var(--mint); background: #0c2531; }
+.viewport-actions > button:hover, #music-picker summary:hover, .zoom button:hover { color: var(--mint); background: #0c2531; }
 #fullscreen:not(.expanded) .icon:nth-child(2), #fullscreen.expanded .icon:first-child { display: none; }
 .zoom button { background: transparent; border: 0; }
 .zoom::before { content: ''; position: absolute; left: 50%; height: 17px; width: 1px; background: #ffffff45; }
 .actions { justify-content: space-between; gap: 12px; min-height: var(--actions); padding: 9px 16px; }
 .view-tools { gap: 8px; }
 .view-tools button, .feeding-controls summary { font-size: 13px; }
-#marker-toggle { padding-inline: 10px; }
+.view-tools :where(#marker-toggle, #fish-toggle) { padding-inline: 10px; }
 #tank-controls { color: var(--muted); font-size: 12px; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 #tank-controls .icon { width: 16px; }
 .touch-hint, #tap-hint { display: none; }
@@ -161,6 +198,18 @@ h2 { gap: 10px; font-size: 17px; letter-spacing: .035em; }
 .tank-expanded, body:has(dialog[open]) { overflow: hidden; }
 .tank-expanded body { visibility: hidden; }
 .tank-expanded #viewport { position: fixed; inset: 0; width: auto; height: auto; z-index: 10; visibility: visible; }
+/* Keep the frame outside the canvas so the camera and taps share the same bounds. */
+#viewport:fullscreen, .tank-expanded #viewport {
+  --glass-radius: clamp(10px, 2.2vmin, 22px);
+  border: clamp(6px, 1.65vmin, 18px) solid transparent;
+  background: linear-gradient(155deg, #243e4b, #101f2c 32%, #081521 72%, #1a313d) border-box;
+}
+#viewport:fullscreen #tank, .tank-expanded #tank { border-radius: var(--glass-radius); }
+#viewport:fullscreen::after, .tank-expanded #viewport::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  border-radius: var(--glass-radius); border: 1px solid #a2d9d969;
+  box-shadow: 0 0 0 2px #04101a, 0 0 0 3px #a9d8e329, inset 0 2px 12px #020f1b80;
+}
 .tank-status {
   position: absolute; inset: 0; z-index: 2; display: grid; place-content: center;
   justify-items: center; gap: 16px; padding: 24px; text-align: center; background: inherit;
@@ -338,7 +387,12 @@ footer {
   .environment > div + div { padding-left: 16px; margin-left: 16px; }
   .long-label { display: none; }
 }
+@media (min-width: 781px) and (max-width: 1160px) {
+  .view-tools { flex-shrink: 0; }
+  #tank-controls .icon { display: none; }
+}
 @media (max-width: 960px) {
+  #saved-link { top: 64px; }
   :root { --gutter: 14px; }
   .layout { grid-template-columns: minmax(0, 1fr) 288px; }
   .bar, .actions { padding-inline: 8px; }
@@ -356,7 +410,7 @@ footer {
 @media (max-width: 780px), (pointer: coarse) {
   button, summary, nav a, #fullscreen, .zoom button, #population-editor button { min-height: 44px; }
   .lighting-shortcuts button { min-height: 44px; }
-  #fullscreen, .zoom button, #population-editor button { width: 44px; }
+  #fullscreen, #music-picker summary, .zoom button, #population-editor button { width: 44px; }
   .mouse-hint, #tank-controls .icon { display: none; }
   .touch-hint { display: inline; }
   .journal img { aspect-ratio: auto; }
@@ -393,9 +447,9 @@ footer {
   .species h2 { font-size: 19px; }
   .traits { grid-column: 1/-1; }
   .population summary { min-height: 52px; }
-  .hud, #fullscreen { top: max(9px, env(safe-area-inset-top)); }
+  .hud, .viewport-actions { top: max(9px, env(safe-area-inset-top)); }
   .hud, #viewname, #first-tip { left: max(9px, env(safe-area-inset-left)); }
-  #fullscreen, .zoom { right: max(9px, env(safe-area-inset-right)); }
+  .viewport-actions, .zoom { right: max(9px, env(safe-area-inset-right)); }
   .zoom, #viewname, #first-tip { bottom: max(9px, env(safe-area-inset-bottom)); }
   .hud { min-height: 27px; font-size: 10px; }
   .hud span { display: none; }
@@ -445,7 +499,7 @@ footer {
   #tank { position: absolute; inset: 0; }
   .viewer .actions { grid-area: 2/1; border: 0; padding: 5px 110px 5px 5px; }
   .view-tools { gap: 2px; }
-  .view-tools button, #marker-toggle { padding-inline: 2px; }
+  .view-tools button { padding-inline: 2px; }
   #capture {
     grid-area: 2/1; align-self: center; justify-self: end; z-index: 1; margin-right: 6px;
     width: 98px; min-width: 0; min-height: 44px; font-size: 12px; padding-inline: 4px;

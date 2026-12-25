@@ -1,5 +1,12 @@
+import {halfWidth,halfDepth,waterLevel} from './tankDimensions.ts'
 import * as T from 'three'
 import {lightingPresets, type LightingMode} from './lighting.ts'
+
+// CPU sample of waterWave below, for animals resting against the surface film.
+export function waveHeight(x:number,z:number,phase:number) {
+  return .012*Math.sin(3.4*x+2.1*z+phase+.7*Math.sin(2.6*z))
+    +.008*Math.cos(-1.8*x+5.3*z+.73*phase)+.003*Math.sin(8.7*x-6.1*z-1.4*phase)
+}
 
 // The contact line on the glass follows the same long waves as the surface.
 export const waterWaves = `
@@ -76,7 +83,7 @@ export function createGlass() {
 
     // Trace the segment inside water, so zooming out through air doesn't add fog.
     vec4 throughWater(vec3 ray, float distanceToEye, float depth) {
-      vec3 edge = mix(vec3(-4.5,0.,-2.75),vec3(4.5,3.37,2.75),step(vec3(0.),ray));
+      vec3 edge = mix(vec3(-${halfWidth},0.,-${halfDepth}),vec3(${halfWidth},${waterLevel},${halfDepth}),step(vec3(0.),ray));
       vec3 travel = abs(edge-pane)/max(abs(ray),vec3(.00001));
       float path = min(distanceToEye,min(travel.x,min(travel.y,travel.z)));
       float haze = 1.0-exp(-.86*path-.65*smoothstep(.04,.52,ray.y));
@@ -89,8 +96,19 @@ export function createGlass() {
       float wash = .48+.52*cos(1.22*u+.36*phase);
       float scatter = exp(-.8*depth);
       vec3 water = mix(deep,shallow,exp(-1.03*depth));
+      // Project two hazy rock ridges beyond the far pane. World coordinates
+      // keep the relief continuous around the glass corners during an orbit.
+      vec2 farReef = pane.xz-2.6*ray.xz;
+      vec2 nearReef = pane.xz-.96*ray.xz;
+      float distant = 1.68+.38*sin(dot(farReef,vec2(1.45,1.92)))
+        +.17*cos(dot(farReef,vec2(4.7,-3.4)))+.08*sin(dot(farReef,vec2(11.,9.)));
+      float ledge = .95+.36*sin(dot(nearReef,vec2(1.9,-1.3)))
+        +.15*sin(dot(nearReef,vec2(6.7,5.6)))+.055*cos(dot(nearReef,vec2(23.,-19.)));
+      float rock = .29*smoothstep(-.24,.25,distant-pane.y)
+        +.41*smoothstep(-.12,.15,ledge-pane.y);
+      water = mix(water,deep*vec3(.34,.51,.54),rock);
       water *= .74+.26*wash;
-      water += sunlight*(.08*wash+(.44+.10*strands)*shafts)*scatter;
+      water += sunlight*(.08*wash+(.44+.10*strands)*shafts)*scatter*(1.-rock);
       return vec4(water,.04+.96*haze);
     }
 
@@ -102,7 +120,7 @@ export function createGlass() {
       float edge = min(side,min(3.53-pane.y,pane.y+.32));
       float aa = max(.001,fwidth(edge)*.6);
       float visibility = rimVisibility(pane.xz);
-      float depth = 3.37+waterWave(pane.xz).x-pane.y;
+      float depth = ${waterLevel}+waterWave(pane.xz).x-pane.y;
       float dy = max(.001,fwidth(depth)*.6);
       vec3 glass = mix(vec3(.008,.14,.13),sunlight,.10);
       if (cut>0.) {

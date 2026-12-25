@@ -12,7 +12,7 @@ export const species = {
     swatch: ['#319de3','#f4c345'], swims: false,
   },
   dancer: {
-    tip: '泳ぎ出したら、体のふちを伝わる大きな波に注目。',
+    tip: '泳ぎ出したら、頭から尾へ左右そろって伝わる外套膜の波に注目。',
     name: 'ミカドウミウシ', latin: 'Hexabranchus sanguineus', colors: '赤・白',
     swatch: ['#d94537','#ffedce'], swims: true,
   },
@@ -22,7 +22,7 @@ export const species = {
     swatch: ['#bdc575','#ee9c3a'], swims: false,
   },
   dragon: {
-    tip: '横から見ると、頭から尾へと体がしなる様子が分かります。',
+    tip: '普段は水面に漂います。前の突起で水をかくときは、頭から尾へ伝わるしなりに注目。',
     name: 'アオミノウミウシ', latin: 'Glaucus atlanticus', colors: '銀・青',
     swatch: ['#bfd6df','#2451a8'], swims: false,
   },

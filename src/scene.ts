@@ -5,7 +5,8 @@ import {pickVisible} from './sightLines'
 import type {CaptureObservation} from './observationJournal'
 import {createAquarium} from './aquarium'
 import {createSnail} from './snail'
-import {defaultResidents, initialResidents, InvalidPopulationError, readPopulation} from './populationStore'
+import {createFishSchool} from './fish'
+import {startupPopulation} from './populationStore'
 import {createLightingController} from './lightingController'
 import {createCameraController} from './cameraController'
 import {createSpecimenManager} from './specimenManager'
@@ -27,13 +28,22 @@ export async function startScene(canvas: HTMLCanvasElement, compactLayout: Media
   for (const clump of aquarium.seaweed.group.children) clump.castShadow = clump.receiveShadow = true
   shadeSand(aquarium.floor,heightAt)
   const snail=createSnail(heightAt)
-  tank.add(snail.group)
+  const fish=createFishSchool(lighting.moonReflection)
+  tank.add(snail.group,fish.group)
+  lighting.immerse(fish.group)
+  const fishToggle=document.querySelector<HTMLButtonElement>('#fish-toggle')!
+  const fishKey='umiushi-show-fish'
+  let showFish=true
+  try { showFish=localStorage.getItem(fishKey)!=='false' } catch { /* Storage is optional. */ }
+  fishToggle.setAttribute('aria-pressed',String(showFish))
+  fishToggle.onclick=()=>{
+    showFish=!showFish
+    if (showFish) fish.advance(0,manager.specimens,reduced.matches)
+    fishToggle.setAttribute('aria-pressed',String(showFish))
+    try { localStorage.setItem(fishKey,String(showFish)) } catch { /* Keep the choice for this visit. */ }
+  }
   const reduced=matchMedia('(prefers-reduced-motion: reduce)')
-  let provisional=false
-  const residents=await readPopulation().catch(error=>{
-    provisional=true
-    return error instanceof InvalidPopulationError ? defaultResidents() : initialResidents()
-  })
+  const {residents,provisional}=await startupPopulation()
   const manager=createSpecimenManager(scene,aquarium,heightAt,surfaceSwimmers,residents,
     lighting.moonReflection,lighting.takePortrait,reduced,provisional)
   scene.add(tank,...manager.roots,lighting.room.group)
@@ -46,8 +56,12 @@ export async function startScene(canvas: HTMLCanvasElement, compactLayout: Media
   mobile.addEventListener('change',updatePixelRatio)
   const view=createCameraController(renderer,aquarium,heightAt,snail.group,manager,reduced,compactLayout)
   const {camera,waterBounds}=view
+  let running=false, inView=true
 
   function renderView(time:number) {
+    const following=view.mode==='specimen'
+    fish.group.visible=showFish && !following
+    if (fishToggle.disabled!==following) fishToggle.disabled=following
     aquarium.seaweed.setDetail(camera)
     lighting.prepareView(camera,time,manager.specimens,snail.group,manager.feeding.food)
     view.updateMarker()
@@ -61,14 +75,14 @@ export async function startScene(canvas: HTMLCanvasElement, compactLayout: Media
   manager.connect(()=>{
     view.selectionChanged()
     // Present the live view in the same turn as the offscreen portrait.
-    if (!renderer.getContext().isContextLost()) renderView(performance.now())
+    if ((running || onFirstFrame) && !renderer.getContext().isContextLost()) renderView(performance.now())
   },view.rosterChanged)
 
   const ripple=document.createElement('span')
   ripple.className='tap-ripple'
   canvas.after(ripple)
   const picker=new T.Raycaster()
-  const scenery = [...aquarium.surfaces,aquarium.seaweed.group,snail.group,manager.feeding.food]
+  const scenery = [...aquarium.surfaces,aquarium.seaweed.group,snail.group,fish.group,manager.feeding.food]
   onTankTap(canvas,(x,y)=>{
     const rect=canvas.getBoundingClientRect()
     picker.setFromCamera(new T.Vector2((x-rect.left)/rect.width*2-1,1-(y-rect.top)/rect.height*2),camera)
@@ -76,8 +90,10 @@ export async function startScene(canvas: HTMLCanvasElement, compactLayout: Media
     if (manager.feeding.handleTap(hit)) return
     lighting.illuminate(picker.ray,waterBounds,hit)
     let root:T.Object3D|null=hit?.object ?? null
-    while (root && root.parent!==scene) root=root.parent
-    manager.tap(root)
+    while (root && root.parent!==scene && root!==fish.group) root=root.parent
+    if (root===fish.group) {
+      if (!reduced.matches) fish.startle(hit?.object)
+    } else manager.tap(root)
     ripple.style.left=(x-rect.left)+'px'
     ripple.style.top=(y-rect.top)+'px'
     ripple.getAnimations().forEach(animation=>animation.cancel())
@@ -93,20 +109,34 @@ export async function startScene(canvas: HTMLCanvasElement, compactLayout: Media
     updatePixelRatio()
     const seconds=previous===0?0:Math.min((time-previous)/1000,.1)
     previous=time
+    if (!reduced.matches) aquarium.waterSurface.material.uniforms.phase.value+=seconds*.54
     manager.advance(seconds)
     view.advance(seconds)
+    if (showFish) fish.advance(seconds,manager.specimens,reduced.matches)
     if (!reduced.matches) {
       snail.advance(seconds)
       aquarium.seaweed.advance(seconds)
       lighting.advance(seconds)
-      aquarium.waterSurface.material.uniforms.phase.value+=seconds*.54
     }
     renderView(time)
   }
   function visibility(){
+    const active=inView && !document.hidden && !document.querySelector('dialog[open]') &&
+      !renderer.getContext().isContextLost()
+    if (running===active) return
+    running=active
     previous=0
-    renderer.setAnimationLoop(document.hidden || renderer.getContext().isContextLost() ? null : frame)
+    renderer.setAnimationLoop(active ? frame : null)
   }
+  // Scrolling to the journal and opening a photo both leave the tab visible.
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(entries=>{
+      inView=entries[entries.length-1].isIntersecting
+      visibility()
+    }).observe(canvas)
+  }
+  const dialogs=new MutationObserver(visibility)
+  document.querySelectorAll('dialog').forEach(dialog=>dialogs.observe(dialog,{attributeFilter:['open']}))
   document.addEventListener('visibilitychange',visibility)
   const live=viewport.querySelector<HTMLElement>('.hud strong')!
   const online=document.querySelector<HTMLElement>('.online')!

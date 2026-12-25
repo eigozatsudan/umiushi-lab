@@ -55,7 +55,8 @@ export function setupPopulationEditor(residents:Resident[],selectedNumber:()=>nu
       residents[i].number===number && residents[i].kind===kind)
     const pending=spacing() ? '構成を保存しました。個体がゆっくり間隔を空けています。'
       : '構成を保存しました。給餌中の個体が巡回路に戻ると、水槽に反映されます。'
-    notice.textContent=message || (placed ? '' : pending)
+    notice.textContent=state==='loading' ? '保存した構成を確認中です。読み込みが終わると個体数を変更できます。'
+      : message || (placed ? '' : pending)
   }
   // Read the committed state on every notification, even if messages arrive out of order.
   let queue=Promise.resolve()

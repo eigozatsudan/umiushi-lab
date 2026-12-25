@@ -1,17 +1,18 @@
+import {halfWidth,halfDepth} from './tankDimensions.ts'
 import * as T from 'three'
 import type {Specimen} from './specimenManager'
 
 // A top-down mask shared by sand, gravel and rock. Follow the deformed foot,
 // so a raised head or a swimming tail casts a wider, softer shadow.
 export function createContactShade() {
-  const density=40, width=9*density, depth=5.5*density
+  const density=40, width=2*halfWidth*density, depth=2*halfDepth*density
   const pixels=new Uint8Array(width*depth)
   const map=new T.DataTexture(pixels,width,depth,T.RedFormat)
   map.magFilter=map.minFilter=T.LinearFilter
   map.needsUpdate=true
   const point=new T.Vector3()
   function dab(x:number,z:number,radius:number,gap:number) {
-    const cx=(x+4.5)*density-.5, cz=(z+2.75)*density-.5
+    const cx=(x+halfWidth)*density-.5, cz=(z+halfDepth)*density-.5
     const size=(radius+.18*gap)*density
     const intensity=230/(1+5*gap)
     for (let j=Math.max(0,Math.ceil(cz-size));j<=Math.min(depth-1,cz+size);j++) {

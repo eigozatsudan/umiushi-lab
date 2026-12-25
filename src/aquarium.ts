@@ -1,3 +1,4 @@
+import {halfWidth,halfDepth,waterLevel} from './tankDimensions.ts'
 import * as T from 'three'
 import {Reflector} from 'three/addons/objects/Reflector.js'
 import {createSubstrate} from './substrate.ts'
@@ -12,7 +13,7 @@ function createWaterSurface(glass:ReturnType<typeof createGlass>, swimmers:T.Gro
   const headings = Array.from({length:populationLimit},()=>new T.Vector2())
   const frameSize = new T.Vector2()
   // A small planar reflection is sufficient once the ripples distort it.
-  const surface = new Reflector(new T.PlaneGeometry(9,5.5,90,56),{
+  const surface = new Reflector(new T.PlaneGeometry(2*halfWidth,2*halfDepth,90,56),{
     textureWidth:384,textureHeight:256,multisample:0,
   }) as Reflector & {material:T.ShaderMaterial}
   surface.getRenderTarget().texture.type=T.UnsignedByteType
@@ -70,7 +71,7 @@ function createWaterSurface(glass:ReturnType<typeof createGlass>, swimmers:T.Gro
         float windowLight = smoothstep(.72,.99,dot(reflection,normalize(vec3(-.55,.28,-1.0))));
         float glint = windowLight*(.16+.72*smoothstep(.25,1.25,ripple+.48*crossWave+.25*capillary));
         float sky = smoothstep(.8,1.32,crossWave+.32*ripple)*(.25+.75*grazing);
-        vec2 rim = vec2(4.5,2.75)-abs(p);
+        vec2 rim = vec2(${halfWidth},${halfDepth})-abs(p);
         float edge = min(rim.x,rim.y);
         float meniscus = (1.0-smoothstep(.009,.026+fwidth(edge),edge))*rimVisibility(p);
         float crests = 0.0;
@@ -134,7 +135,7 @@ function createWaterSurface(glass:ReturnType<typeof createGlass>, swimmers:T.Gro
     `,
   })
   surface.rotation.x=Math.PI/2
-  surface.position.y=3.37
+  surface.position.y=waterLevel
   const renderReflection=surface.onBeforeRender.bind(surface)
   surface.onBeforeRender=(renderer,scene,camera,geometry,drawMaterial,group)=>{
     const fromBelow=camera.position.y<surface.position.y
@@ -170,7 +171,7 @@ export function createAquarium(swimmers:T.Group[] = []) {
   const tank=new T.Group()
   let seed=918
   const random=()=>((seed=(1664525*seed+1013904223)>>>0)/4294967296)
-  const {floor,surfaces,centerRock,leftRock,rightRock} = createSubstrate(random)
+  const {floor,surfaces,centerRock,leftRock,rightRock,reefs} = createSubstrate(random)
   tank.add(...surfaces)
   const heightAt=createGroundHeight(surfaces)
   const seaweed = createSeaweed(heightAt.surfaceAt,random)
@@ -228,5 +229,5 @@ export function createAquarium(swimmers:T.Group[] = []) {
   }))
   tank.add(particles)
   return {tank,particles,waterSurface,setWaterColor:glass.setWaterColor,setWaterlineView,
-    seaweed,floor,surfaces,heightAt,centerRock,leftRock,rightRock}
+    seaweed,feedingObstacles:{canopies:seaweed.canopies,reefs},floor,surfaces,heightAt,centerRock,leftRock,rightRock}
 }

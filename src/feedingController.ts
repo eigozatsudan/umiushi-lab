@@ -103,18 +103,18 @@ export function createFeedingController(aquarium:ReturnType<typeof createAquariu
     if (adjusting || (sponge && !sponge.meal.waiting)) return
     sponge?.meal.dispose()
     sponge=undefined
-    const {canopies}=aquarium.seaweed
+    const {feedingObstacles}=aquarium
     let point=points[0], eater=blueByDistance(point)[0]
     if (!eater) return
     for (const spot of points) {
-      const reachable=blueByDistance(spot).find(candidate=>canReachSponge(candidate.slug,spot,groundResidents,canopies))
+      const reachable=blueByDistance(spot).find(candidate=>canReachSponge(candidate.slug,spot,groundResidents,feedingObstacles))
       if (reachable) {
         point=spot
         eater=reachable
         break
       }
     }
-    const meal=createSpongeMeal(eater.slug,point,heightAt,groundResidents,canopies)
+    const meal=createSpongeMeal(eater.slug,point,heightAt,groundResidents,feedingObstacles)
     sponge={eater,meal,point,retryIn:.5}
     food.add(meal.food)
     showEater(eater)

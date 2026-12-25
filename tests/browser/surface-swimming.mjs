@@ -31,19 +31,19 @@ try {
         manager,matchMedia('(prefers-reduced-motion: reduce)'),matchMedia('(max-width: 780px)'))
       manager.connect(view.selectionChanged,view.rosterChanged)
       const {slug,drift}=manager.selected
-      const body=slug.children[0], fan=slug.children[8]
+      const body=slug.children[0], fan=slug.children[6], trailing=slug.children[10]
       const point=new T.Vector3(), prior=new T.Vector3()
       const frames=[]
       for (let i=0;i<60;i++) {
         prior.copy(slug.position)
-        const sweep=fan.rotation.y
+        const sweep=fan.rotation.y, rear=trailing.rotation.y
         manager.advance(.05)
         // Sample the actual local mesh. Rotation or translation of an
         // otherwise rigid animal must never count as a body wave.
         const [head,middle,tail]=[30,20,10].map(ring=>body.getVertexPosition(41*ring,point).z)
         const lift=body.getVertexPosition(41*20,point).y
         const step=Math.hypot(prior.x-slug.position.x,prior.z-slug.position.z)
-        frames.push({head,middle,tail,lift,step,sweep:fan.rotation.y-sweep})
+        frames.push({head,middle,tail,lift,step,sweep:fan.rotation.y-sweep,rear:trailing.rotation.y-rear})
       }
       const values=key=>frames.map(frame=>frame[key])
       const range=key=>Math.max(...values(key))-Math.min(...values(key))
@@ -81,7 +81,7 @@ try {
       const retained=chosen.distanceTo(direction())
       return {elevation,during,after,retained,
         sway:range('middle'),lift:range('lift'),peaks:['head','middle','tail'].map(peak),
-        sweep:range('sweep'),push:speed(-1),glide:speed(1),
+        sweep:range('sweep'),rear:range('rear'),push:speed(-1),glide:speed(1),
         response:pulses.map(row=>row.indexOf(Math.max(...row)))}
     })
     assert(result.elevation<.35,'Watch feeding from the side, with the jelly visible under the head')
@@ -96,6 +96,7 @@ try {
       assert(result.sway>.18 && result.lift>.12,'The trunk must flex both sideways and vertically')
       assert(head+5<middle && middle+5<tail,'The bend should travel from head to tail')
       assert(result.glide>0 && result.push>1.6*result.glide,'The backwards stroke must propel the animal')
+      assert(result.sweep>2*result.rear,'The front cerata should row more than the trailing pair')
       const [front,center,rear]=result.response
       assert(front>0 && front<center && center<rear,'Wake impulses should travel along the fans')
     }

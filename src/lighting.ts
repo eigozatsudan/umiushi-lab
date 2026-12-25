@@ -2,7 +2,7 @@ export const lightingPresets = {
   day: {
     sky:0xbdefff, ground:0x75a6b6, ambient:1.12, sun:0xfff8e9, sunIntensity:1.12,
     waterLight:0xeafffc, waterIntensity:180, caustics:.91, fog:0x268da0, density:.021, water:0xbcefea, room:0xbcb5a6,
-    shallow:0x39d7ce, deep:0x012b53,
+    shallow:0x35cbd7, deep:0x023666,
     horizon:['#a9d1e2','#f6e5bc'], hills:['#a4b6ae','#718f84'],
     lamp:0xffedcd, lampIntensity:25, shade:.06,
   },

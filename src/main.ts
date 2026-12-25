@@ -1,5 +1,6 @@
-import {setupObservationJournal, type CaptureObservation} from './observationJournal'
+import {setupObservationJournal} from './observationJournal'
 import {setupFullscreen} from './fullscreen'
+import {setupMusic} from './music'
 
 function setupObservationControls() {
   const viewer=document.querySelector<HTMLElement>('.viewer')!
@@ -68,8 +69,10 @@ async function openAquarium() {
   const controls = document.querySelectorAll<HTMLElement>('.viewer [inert]')
   const compactLayout=setupObservationControls()
   setupMenus()
+  setupMusic()
   setupFullscreen(document.getElementById('viewport')!,canvas,document.querySelector<HTMLButtonElement>('#fullscreen')!)
-  let capture: CaptureObservation | undefined
+  // The gallery can be opened even while the scene or its roster is loading.
+  const connectCamera=setupObservationJournal(canvas)
   let errorMessage = '水槽を読み込めませんでした。通信環境を確認して、ページを再読み込みしてください。'
   try {
     const {startScene} = await import('./scene')
@@ -77,19 +80,20 @@ async function openAquarium() {
     // Let the browser paint the status before generating the models on the main thread.
     await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())))
     errorMessage = '3D 表示を開始できませんでした。WebGL 2 対応ブラウザで開いてください。'
-    capture = await startScene(canvas,compactLayout,()=>{
+    const capture = await startScene(canvas,compactLayout,()=>{
       status.remove()
       controls.forEach(control=>control.inert=false)
       showFirstTip()
     })
+    connectCamera(capture)
   } catch(error) {
     console.error(error)
     status.classList.add('failed')
     message.textContent = errorMessage
     document.querySelectorAll('.layout button, .layout select').forEach(control=>control.setAttribute('disabled',''))
     document.querySelector('.online')!.textContent='RENDERER OFFLINE'
+    connectCamera(undefined)
   }
-  setupObservationJournal(canvas,capture)
 }
 
 void openAquarium()

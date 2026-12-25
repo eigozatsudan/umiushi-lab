@@ -62,6 +62,24 @@ export function initialResidents():Resident[] {
   try { return readLegacy().residents } catch { return defaultResidents() }
 }
 
+// A read can queue behind another tab's pending database upgrade without
+// firing either onblocked or onerror. Only time out the read-only preview.
+// The population editor reads again and reconciles once the lock is released.
+export async function startupPopulation() {
+  let timer:number|undefined
+  try {
+    const saved=await Promise.race([
+      readPopulation(),
+      new Promise<undefined>(resolve=>{timer=window.setTimeout(resolve,1500)}),
+    ])
+    return {residents:saved ?? initialResidents(),provisional:!saved}
+  } catch (error) {
+    return {residents:error instanceof InvalidPopulationError ? defaultResidents() : initialResidents(),provisional:true}
+  } finally {
+    window.clearTimeout(timer)
+  }
+}
+
 function applyEdit(state:Population,{kind,delta,selected}:PopulationEdit) {
   if (delta===1) {
     if (state.residents.length>=populationLimit) return false
@@ -76,7 +94,7 @@ function applyEdit(state:Population,{kind,delta,selected}:PopulationEdit) {
 }
 
 // IndexedDB serializes read/write transactions on this store across tabs.
-function transact(db:IDBDatabase,edit?:PopulationOperation,seed?:Population,legacyBackup?:string) {
+function transact(db:IDBDatabase,edit?:PopulationOperation,highestObserved?:number) {
   return new Promise<Population|undefined>((resolve,reject)=>{
     const tx=db.transaction('population',edit ? 'readwrite' : 'readonly')
     const store=tx.objectStore('population')
@@ -87,17 +105,29 @@ function transact(db:IDBDatabase,edit?:PopulationOperation,seed?:Population,lega
       const cursor=read.result
       const saved=cursor?.value
       const repair=cursor && !validPopulation(saved)
+      let legacyBackup:string|undefined
       if (repair) {
-        if (edit!=='recover' || !seed) {
+        if (edit!=='recover') {
           reject(new InvalidPopulationError())
           return
         }
-        // Back up and replace in one transaction. Another tab may already have repaired it.
-        if (validResidentNumber(saved?.lastNumber,populationLimit)) seed.lastNumber=Math.max(seed.lastNumber,saved.lastNumber)
-        seed.lastNumber=Math.max(seed.lastNumber,highestUsableNumber(saved?.residents))
-        state=seed
+        if (highestObserved===undefined) return
+        // The IndexedDB roster supersedes localStorage, even when it needs repair.
+        const counter=validResidentNumber(saved?.lastNumber,populationLimit) ? saved.lastNumber : 0
+        state={residents:[],lastNumber:Math.max(initialKinds.length,highestObserved,counter,highestUsableNumber(saved?.residents))}
+      } else if (!cursor) {
+        // Only migrate a legacy tank if the key is still missing under the write lock.
+        if (highestObserved===undefined) return
+        try {
+          const legacy=readLegacy(edit==='recover')
+          state={residents:legacy.residents,lastNumber:Math.max(legacy.lastNumber,highestObserved)}
+          legacyBackup=legacy.backup
+        } catch (error) {
+          reject(error)
+          return
+        }
       } else {
-        state=saved ?? seed
+        state=saved
       }
       if (!state) return
       if (edit==='recover' && (repair || !cursor)) {
@@ -127,15 +157,13 @@ export async function readPopulation(edit?:PopulationOperation,onLegacyRead?:()=
     open.onerror=()=>reject(open.error)
   })
   try {
-    let state=edit==='recover' ? undefined : await transact(db,edit)
+    let state=await transact(db,edit)
     if (!state) {
-      const {residents,lastNumber,backup}=readLegacy(edit==='recover')
       // Viewing a legacy tank doesn't allocate IDs or require reading its journal.
-      if (!edit) return residents
+      if (!edit) return readLegacy().residents
       // Older rosters only kept living animals. Their journal may still identify removed ones.
       onLegacyRead?.()
-      const highest=Math.max(lastNumber,await highestObservedNumber())
-      state=await transact(db,edit,{residents,lastNumber:highest},backup)
+      state=await transact(db,edit,await highestObservedNumber())
     }
     return state!.residents
   } finally {

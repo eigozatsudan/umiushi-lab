@@ -6,6 +6,7 @@ import {createSeaSlug} from '../src/seaSlug.ts'
 import {createCrawl,spaceCrawlers,residentCrawlScale} from '../src/crawl.ts'
 import {canPassFeeder,findFeedingRoute,clearFeedingPath} from '../src/feedingRoute.ts'
 import {createSurfaceDrift,freeSurfaceOffset} from '../src/surfaceDrift.ts'
+import {waterLevel} from '../src/tankDimensions.ts'
 
 const aquarium=createAquarium(), ground=aquarium.heightAt
 const tank=new Group()
@@ -43,7 +44,7 @@ for (const eating of [false,true]) {
   createCrawl(eater,aquarium,.4,60,false,.45).advance(0)
   blocker.position.copy(eater.position)
   const target=aquarium.centerRock.position
-  const meal=eating ? createSpongeMeal(slug,target,ground,[slug],aquarium.seaweed.canopies)
+  const meal=eating ? createSpongeMeal(slug,target,ground,[slug],aquarium.feedingObstacles)
     : createSpongeMeal(eater,target,ground,[eater,blocker,slug])
   assert.equal(meal.waiting,!eating)
   const from=target.clone().add(new Vector3(-2,0,0))
@@ -98,12 +99,12 @@ function feedOnRock(start,point,occupied,{editRoster=false,growAtBend=false,crow
   const home=slug.position.clone()
   let homeHeading=slug.rotation.y
   const residents=[slug,...neighbours]
-  const meal=createSpongeMeal(slug,point,ground,residents,aquarium.seaweed.canopies)
+  const meal=createSpongeMeal(slug,point,ground,residents,aquarium.feedingObstacles)
   tank.add(meal.food)
   let bites=0, contacts=0
   let addedWhileEating=false, resizedOnReturn=false
   let pendingLayout
-  let phase=0, previousEffort=0
+  let phase=0, footPhase=0, previousEffort=0, maxStep=0
   for (let tick=0;tick<12000 && meal.stage!=='finished';tick++) {
     // The neighbour rests across the food before continuing along its own circuit.
     if (occupied.length && tick===200) {
@@ -177,13 +178,19 @@ function feedOnRock(start,point,occupied,{editRoster=false,growAtBend=false,crow
       assert(canopy.some(plane=>plane.distanceToPoint(slug.position)>slug.userData.crawlRadius*slug.scale.x),
         'The feeder crossed a swaying canopy')
     }
+    for (const colony of aquarium.feedingObstacles.reefs) {
+      assert(colony.some(plane=>plane.distanceToPoint(slug.position)>.35),
+        'The feeding route passed over a coral or sponge colony')
+    }
     for (const other of neighbours) {
       assert(Math.hypot(other.position.x-slug.position.x,other.position.z-slug.position.z)>1.30,
         'Feeder crossed an occupied patrol position')
     }
     phase+=.05*(.28+.52*effort)
-    model.poseBody(phase,.08+.92*effort,0,0,meal.steering)
+    footPhase+=7.6*Math.hypot(slug.position.x-before.x,slug.position.z-before.z)/slug.scale.x
+    model.poseBody(phase,.08+.92*effort,0,0,meal.steering,0,{footPhase})
     model.settleOnGround(meal.patrolGround(slug))
+    if (tick) maxStep=Math.max(maxStep,Math.abs(slug.position.y-before.y))
     model.poseBite()
     const lobe=meal.food.children.find(l=>l.visible), size=lobe?.scale.x
     let touched=false
@@ -218,7 +225,12 @@ function feedOnRock(start,point,occupied,{editRoster=false,growAtBend=false,crow
   }
   meal.dispose()
   assert.equal(tank.children.length,0)
+  return maxStep
 }
+// Check both the initial pivot beside the left ledge and the crossing to
+// the right rock. The body used to drop abruptly from the coral rim.
+const crossingStep=feedOnRock(.7375,aquarium.rightRock.position,[])
+assert(crossingStep<.04,'The feeder jumped at a ledge: '+crossingStep)
 feedOnRock(.5,new Vector3(3.6,0,-1.2),[],{editRoster:true})
 feedOnRock(.36,aquarium.centerRock.position,[],{growAtBend:true})
 feedOnRock(.15,aquarium.rightRock.position,[],{crowdOnReturn:true})
@@ -239,7 +251,7 @@ assert(spongeSpot(flat,new Vector3(),()=>0,.45).equals(flat))
   patrol.advance(0)
   const home=eater.position.clone(), yaw=eater.rotation.y
   const residents=[eater]
-  const meal=createSpongeMeal(eater,aquarium.rightRock.position,ground,residents,aquarium.seaweed.canopies)
+  const meal=createSpongeMeal(eater,aquarium.rightRock.position,ground,residents,aquarium.feedingObstacles)
   for (let i=0;i<2200 && meal.stage!=='eating';i++) {
     meal.advance(.1,home,yaw)
     meal.graze(.1,out=>out.copy(eater.position),()=>true)
@@ -296,7 +308,7 @@ assert(spongeSpot(flat,new Vector3(),()=>0,.45).equals(flat))
   const crawl=createCrawl(slug,aquarium,.55,60,false,.45)
   crawl.advance(0)
   const home=slug.position.clone(), yaw=slug.rotation.y
-  const meal=createSpongeMeal(slug,aquarium.rightRock.position,ground,[slug],aquarium.seaweed.canopies)
+  const meal=createSpongeMeal(slug,aquarium.rightRock.position,ground,[slug],aquarium.feedingObstacles)
   let walking=0
   for (let i=0;i<100;i++) walking=meal.advance(1/30,home,yaw)
   assert(Math.abs(meal.steering)>.4 && walking>.2)
@@ -414,22 +426,23 @@ for (const p of route.points) {
   last=p
 }
 
-// Offer prey at the bottom of a swell and compare the first frame to undisturbed drift.
+// Offering prey leaves the buoyant body on the same patch of surface.
 {
   const fed=new Group(), drifting=new Group()
   const a=createSurfaceDrift(fed,0), b=createSurfaceDrift(drifting,0)
   a.advance(5,false)
   b.advance(5,false)
-  assert(fed.position.y<2.5)
+  assert(Math.abs(fed.position.y-waterLevel)<.03)
   a.advance(.05,false,true)
   b.advance(.05,false)
   assert(fed.position.distanceTo(drifting.position)<.001,'Offering prey jolted the drifter upwards')
 }
 
 for (let i=0;i<24;i++) {
-  const animal=new Group(), reduced=i%2===0
+  const model=createSeaSlug(i,'dragon'), animal=model.slug, reduced=i%2===0
   const drift=createSurfaceDrift(animal,i/24,i*3)
   drift.advance(0,reduced)
+  drift.settle(model.footPosition)
   const neighbours=Array.from({length:11},(_,n)=>{
     const slug=new Group(), other=createSurfaceDrift(slug,(i/24+(n+1)/12)%1,i*3)
     other.advance(0,reduced)
@@ -452,8 +465,11 @@ for (let i=0;i<24;i++) {
     const previous=meal.food.position.clone()
     for (const n of neighbours) n.other.advance(.05,reduced)
     const approaching=meal.stage==='approaching'
-    drift.advance(.05,reduced,true,approaching ? meal.food.position : undefined)
+    const gait=drift.advance(.05,reduced,true,approaching ? meal.food.position : undefined)
     const grip=meal.advance(.05,drift.progress,reduced)
+    model.poseBody(drift.phase,reduced ? .08 : .08+.92*gait,drift.crossflow,grip)
+    drift.settle(model.footPosition)
+    meal.holdAtMouth(model.mouthPosition)
     assert(meal.food.position.distanceTo(previous)<.05,'The jelly jumped between frames')
     clearOfSwimmers()
     if (approaching && meal.stage==='eating') {
@@ -465,10 +481,17 @@ for (let i=0;i<24;i++) {
     if (grip>.8) {
       folded=true
       assert(meal.food.position.distanceTo(animal.position)<.65,'Prey lost contact during drift')
+      const lips=model.mouthPosition(new Vector3())
+      assert(lips.y<animal.position.y-.10,'The forebody must dip below the floating tail')
+      if (meal.food.scale.x<1) {
+        const bell=meal.food.children[0].localToWorld(new Vector3(0,.145,0))
+        assert(bell.distanceTo(lips)<1e-6,'Jelly slipped away from the moving mouth')
+      }
     }
   }
   assert.equal(meal.stage,'finished','Drifter failed to eat at slot '+i)
   assert(held && folded && heldAt.distanceTo(meal.food.position)>.2)
   meal.dispose()
+  model.dispose()
 }
 console.log('Posed lips reach every bite on sloping rock, crawlers yield and detour, and jelly clears all twelve drifters.')

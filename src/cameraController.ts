@@ -1,5 +1,7 @@
+import {limitX,limitZ} from './tankDimensions.ts'
 import * as T from 'three'
 import {createOverviewFraming, createViewZoom, keepCameraAboveGround, startObservationSearch, observationDistance} from './observationView'
+import {createSpecimenMarker} from './specimenMarker'
 import {createSightLines} from './sightLines'
 import {createControls, waterlinePolarLimit} from './controls'
 import type {createAquarium} from './aquarium'
@@ -29,7 +31,7 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
   const defaultPolarLimit=controls.maxPolarAngle
   const waterlineButton=document.querySelector<HTMLButtonElement>('#waterline')!
   let waterlineView=false
-  const waterBounds = new T.Box3(new T.Vector3(-4.49,0,-2.74),new T.Vector3(4.49,aquarium.waterSurface.position.y,2.74))
+  const waterBounds = new T.Box3(new T.Vector3(-limitX,0,-limitZ),new T.Vector3(limitX,aquarium.waterSurface.position.y,limitZ))
   const correction=new T.Vector3()
   controls.addEventListener('change',()=>{
     waterBounds.clampPoint(controls.target,correction).sub(controls.target)
@@ -44,18 +46,22 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
   let checkViewIn=0, previouslyObscured=false
   const viewZoom=createViewZoom()
   let specimenCorners:T.Vector3[]=[]
+  let heldFit=0
   const centerOffset=new T.Vector3()
   const targetCenter=new T.Vector3()
   const foodBounds=new T.Box3(), combinedBounds=new T.Box3()
   function measureSpecimen(selected:Specimen) {
     const {center,corners}=selected.viewBounds()
     const {jelly,sponge}=manager.feeding
+    const hadFood=!foodBounds.isEmpty()
     foodBounds.makeEmpty()
     if (jelly?.eater===selected) foodBounds.setFromObject(jelly.meal.food)
     if (sponge?.eater===selected && sponge.meal.stage==='eating') {
       for (const lobe of sponge.meal.food.children) if (lobe.visible) foodBounds.expandByObject(lobe)
     }
-    if (!foodBounds.isEmpty()) {
+    const hasFood=!foodBounds.isEmpty()
+    if (hasFood!==hadFood) heldFit=0
+    if (hasFood) {
       combinedBounds.setFromPoints(corners).translate(center).union(foodBounds)
       for (const corner of corners) corner.add(center)
       for (const x of [foodBounds.min.x,foodBounds.max.x]) for (const y of [foodBounds.min.y,foodBounds.max.y]) {
@@ -64,53 +70,33 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
       combinedBounds.getCenter(center)
       for (const corner of corners) corner.sub(center)
     }
+    // A waving gill can shift the bounds along the viewing axis even at
+    // constant orbit radius. Keep small pose changes relative to one anchor.
+    center.sub(selected.slug.position)
+    if (center.distanceTo(centerOffset)<heldFit*.02) {
+      center.sub(centerOffset)
+      for (const corner of corners) corner.add(center)
+    } else centerOffset.copy(center)
     specimenCorners=corners
-    centerOffset.copy(center).sub(selected.slug.position)
   }
-  function fitDistance(from:T.Vector3) {
-    return observationDistance(specimenCorners,from,camera.fov,camera.aspect)
+  function fitDistance(from:T.Vector3,fraction?:number) {
+    return observationDistance(specimenCorners,from,camera.fov,camera.aspect,fraction)
   }
-  function specimenDistance(from:T.Vector3) {
-    return viewZoom.distance(fitDistance(from),controls.minDistance,controls.maxDistance)
+  // Keep the initial 76% framing until the animal reaches 90% of the frame.
+  // Restore the margin once and hold it through the return stroke. A sightline
+  // search may try many angles, so only commit distances for the actual view.
+  function trackingFit(from:T.Vector3) {
+    return heldFit && fitDistance(from,.9)<=heldFit ? heldFit : fitDistance(from)
+  }
+  function zoomed(fitted:number) {
+    return viewZoom.distance(fitted,controls.minDistance,controls.maxDistance)
   }
   const viewName=document.getElementById('viewname')!
   const focusButton=document.getElementById('focus')!
   const focusLabel=focusButton.querySelector('span')!
-  const marker=document.getElementById('specimen-marker')!
-  const markerToggle=document.querySelector<HTMLButtonElement>('#marker-toggle')!
-  const markerBounds=new T.Box2(), screenPoint=new T.Vector2()
-  let showMarker=true
-  markerToggle.onclick=()=>{
-    showMarker=!showMarker
-    markerToggle.setAttribute('aria-pressed',String(showMarker))
-    updateMarker()
-  }
-  function updateMarker() {
-    const {selected}=manager
-    if (!selected || following || !showMarker) return clearMarker()
-    markerBounds.makeEmpty()
-    camera.updateMatrixWorld()
-    const width=canvas.clientWidth, height=canvas.clientHeight
-    for (const point of selected.viewSamples()) {
-      point.project(camera)
-      if (Math.abs(point.z)<=1) markerBounds.expandByPoint(screenPoint.set((1+point.x)*width/2,(1-point.y)*height/2))
-    }
-    const {min,max}=markerBounds
-    marker.hidden=min.x>width || min.y>height || max.x<0 || max.y<0
-    if (marker.hidden) return
-    const anchorX=(Math.max(0,min.x)+Math.min(width,max.x))/2
-    const labelWidth=marker.offsetWidth, labelHeight=marker.offsetHeight
-    const left=T.MathUtils.clamp(anchorX-labelWidth/2,2,width-labelWidth-2)
-    // Leave room for the live indicator and fullscreen button in the corners.
-    const nearTools=left<148 || left+labelWidth>width-64
-    const below=min.y-labelHeight-9<(nearTools ? 60 : 2)
-    const top=below ? max.y+9 : min.y-labelHeight-9
-    marker.classList.toggle('below',below)
-    marker.style.left=left+'px'
-    marker.style.top=T.MathUtils.clamp(top,2,height-labelHeight-2)+'px'
-    marker.style.setProperty('--pointer-x',T.MathUtils.clamp(anchorX-left,1,labelWidth-3)+'px')
-  }
+  const {clearMarker,updateMarker,setSelection}=createSpecimenMarker(canvas,camera,()=>manager.selected)
   function framingDistance() {
+    if (following && autoView) return heldFit
     if (following) return fitDistance(camera.position.clone().sub(controls.target).normalize())
     if (waterlineView) return Math.max(3.6,1.6/(Math.tan(T.MathUtils.degToRad(camera.fov/2))*camera.aspect))
     return overview.distance(camera.fov,camera.aspect)
@@ -133,8 +119,7 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
       !sponge.meal.waiting && (sponge.meal.stage==='approaching' || sponge.meal.stage==='eating')))
     const label=following ? '追跡を終了' : dining ? '食事を追跡' : '拡大して追跡'
     if (focusLabel.textContent!==label) focusLabel.textContent=label
-    const disabled=following || !selected
-    if (markerToggle.disabled!==disabled) markerToggle.disabled=disabled
+    setSelection(selected,following)
   }
   function reset(atWaterline=false){
     stopOrbit()
@@ -171,11 +156,13 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
       viewZoom.remember(controls.getDistance(),framingDistance())
     }
     renderer.setSize(width,height,false)
+    const aspectChanged=camera.aspect!==width/height
     camera.aspect=width/height
     camera.updateProjectionMatrix()
     controls.maxDistance=Math.max(24,overview.distance(camera.fov,camera.aspect))
     const offset = camera.position.clone().sub(controls.target)
-    offset.setLength(viewZoom.distance(framingDistance(),controls.minDistance,controls.maxDistance))
+    if (following && autoView && aspectChanged) heldFit=fitDistance(offset.normalize())
+    offset.setLength(zoomed(framingDistance()))
     camera.position.copy(controls.target).add(offset)
     controls.update()
     if (interacting) gestureDistance=controls.getDistance()
@@ -191,7 +178,7 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
   function startSearch(selected:Specimen,center:T.Vector3,from:T.Vector3,allowHidden:number) {
     const samples=selected.viewSamples()
     if (!foodBounds.isEmpty()) samples.push(foodBounds.getCenter(new T.Vector3()))
-    return startObservationSearch(center.clone(),specimenDistance,from.clone(),samples,
+    return startObservationSearch(center.clone(),direction=>zoomed(trackingFit(direction)),from.clone(),samples,
       sightLines(selected.slug),samples.length-allowHidden)
   }
   let gestureSpecimen:Specimen|undefined
@@ -231,6 +218,7 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
     previouslyObscured=false
     viewZoom.reset()
     controls.minDistance=1.1
+    heldFit=0
     measureSpecimen(selected)
     movement.copy(selected.slug.position)
     controls.target.copy(selected.slug.position).add(centerOffset)
@@ -242,7 +230,8 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
     search=startSearch(selected,controls.target,preferred,0)
     const complete=search.advance()
     const clear=search.direction
-    camera.position.copy(controls.target).addScaledVector(clear,specimenDistance(clear))
+    heldFit=fitDistance(clear)
+    camera.position.copy(controls.target).addScaledVector(clear,zoomed(heldFit))
     if (complete) search=undefined
     autoView=true
     turnTo=undefined
@@ -289,6 +278,7 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
     checkViewIn-=seconds
     if (!search && !turnTo && checkViewIn<=0) {
       measureSpecimen(selected)
+      heldFit=trackingFit(viewOffset)
       targetCenter.copy(selected.slug.position).add(centerOffset)
       const direction=!reduced.matches && manager.feeding.jelly?.eater===selected ? mealDirection(selected) : viewOffset
       search=startSearch(selected,targetCenter,direction,1)
@@ -311,18 +301,15 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
       orbit.theta+=yaw*step
       orbit.phi+=pitch*step
       viewOffset.setFromSpherical(orbit)
+      heldFit=trackingFit(viewOffset)
       if (viewOffset.dot(turnTo)>.9999) turnTo=undefined
     }
     controls.target.lerp(targetCenter.copy(selected.slug.position).add(centerOffset),blend)
-    camera.position.copy(controls.target).addScaledVector(viewOffset,T.MathUtils.lerp(distance,specimenDistance(viewOffset),blend))
+    camera.position.copy(controls.target).addScaledVector(viewOffset,T.MathUtils.lerp(distance,zoomed(heldFit),blend))
   }
 
-  function clearMarker() {
-    if (!marker.hidden) marker.hidden=true
-  }
   function selectionChanged() {
     updateActions()
-    marker.textContent=manager.selected?.id ?? ''
     if (!manager.selected) {
       if (following) reset()
       clearMarker()

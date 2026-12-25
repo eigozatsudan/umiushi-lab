@@ -1,3 +1,4 @@
+import {halfWidth,halfDepth,waterLevel} from './tankDimensions.ts'
 import * as T from 'three'
 
 // A small linear environment map of the window, surface and blue water.
@@ -71,7 +72,7 @@ const waterPath=`
   vec3 sight = cameraPosition-waterPosition;
   float distanceToEye = length(sight);
   vec3 directionToEye = sight/max(distanceToEye,.00001);
-  vec3 boundary = mix(vec3(-4.5,0.,-2.75),vec3(4.5,3.37,2.75),step(vec3(0.),directionToEye));
+  vec3 boundary = mix(vec3(-${halfWidth},0.,-${halfDepth}),vec3(${halfWidth},${waterLevel},${halfDepth}),step(vec3(0.),directionToEye));
   vec3 travel = abs(boundary-waterPosition)/max(abs(directionToEye),vec3(.00001));
   float path = min(distanceToEye,min(travel.x,min(travel.y,travel.z)));
   // Red light attenuates first. The blue-green veil is a separate contribution.
@@ -129,7 +130,7 @@ export function createBedCaustics(surfaces:T.Mesh<T.BufferGeometry,T.MeshStandar
               reflectedLight.directDiffuse *= 1.0+gain*(focus*vec3(1.13,1.32,1.35)-.28);
             }`).replace('#include <opaque_fragment>',`
             if (underWater) {
-              ${bed && shade ? 'outgoingLight *= 1.0-.72*texture2D(footShade,waterPosition.xz/vec2(9.,5.5)+.5).r;' : ''}
+              ${bed && shade ? `outgoingLight *= 1.0-.72*texture2D(footShade,waterPosition.xz/vec2(${(2*halfWidth).toFixed(1)},${2*halfDepth})+.5).r;` : ''}
               ${waterPath}
             }
             #include <opaque_fragment>`)

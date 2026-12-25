@@ -1,10 +1,11 @@
 import * as T from 'three'
+import {footprintPlanes} from './ground.ts'
 
 const pigments = {
-  kelp:[0x123e33,0xb0e850],
-  ribbon:[0x0a4647,0x5cdca0],
-  red:[0x671937,0xff6954],
-  amber:[0x623716,0xffbf45],
+  kelp:[0x243820,0xb3cf54],
+  ribbon:[0x0e3d3c,0x81ba7b],
+  red:[0x621a37,0xeb714e],
+  amber:[0x593316,0xdab34a],
 }
 type Frond = keyof typeof pigments
 
@@ -14,38 +15,18 @@ export const seaweedBeds:[number,number,number,Frond,number,number][] = [
   [-3.92,-1.38,1.60,'kelp',.92,1],[-1.88,-2.36,1.32,'red',.85,.7],
   [3.54,-2.42,1.94,'kelp',.90,.49],[4.23,-1.20,.82,'red',.64,.79],
   [-3.88,.74,.96,'kelp',1,1],[1.36,-.58,1.26,'amber',1,1],
-  [-3.75,-2.02,2.32,'kelp',1,1],
+  [-3.75,-2.02,1.95,'kelp',1,1],
   [-1.28,-2.49,1.62,'ribbon',1,.30],[2.56,-2.59,2.25,'ribbon',.73,.14],
-  [4.09,-2.06,1.15,'ribbon',.55,.60],[-3.50,-2.42,1.18,'red',.85,.55],
+  [4.13,-2.42,1.02,'ribbon',.55,.45],[-3.50,-2.42,1.18,'red',.85,.55],
   // Stagger the taller plants behind the rocks, keeping the middle open.
-  [-2.98,-2.37,1.87,'amber',.82,.44],[-.87,-2.48,.92,'kelp',1.14,.50],
+  [-2.98,-2.37,1.36,'amber',.82,.44],[-.87,-2.48,.92,'kelp',1.14,.50],
   [.78,-2.54,1.45,'kelp',.88,.30],[1.18,-2.58,1.02,'red',.91,.32],
   [4.24,-.12,1.58,'ribbon',.28,.54],[4.15,.45,1.05,'kelp',.65,1],
   // Low clusters frame the front corners without screening the feeding rocks.
-  [-4.06,1.50,.78,'amber',.94,.92],[-3.61,1.87,.59,'red',1.2,1],
+  [-4.13,1.72,.72,'amber',.84,.92],[-3.61,1.94,.53,'red',1.15,1],
   [-3.19,2.11,.57,'kelp',1.15,1],[4.02,1.62,.74,'red',1,1],
   [3.62,2.03,.52,'ribbon',1,.92],
 ]
-
-// Each vertical plane bounds the complete sway of a clump in one direction.
-// The two morph weights are cos(t) and sin(t), so their largest combined
-// displacement along the normal is the length of the two projections.
-function canopyPlanes(mesh:T.Mesh) {
-  const rest=mesh.geometry.getAttribute('position')
-  const [a,b]=mesh.geometry.morphAttributes.position!
-  return Array.from({length:16},(_,i)=>{
-    const angle=i*2*Math.PI/16
-    const normal=new T.Vector3(Math.cos(angle),0,Math.sin(angle))
-    let limit=-Infinity
-    for (let j=0;j<rest.count;j++) {
-      const mid=normal.x*rest.getX(j)+normal.z*rest.getZ(j)
-      const waveA=normal.x*a.getX(j)+normal.z*a.getZ(j)
-      const waveB=normal.x*b.getX(j)+normal.z*b.getZ(j)
-      limit=Math.max(limit,mid+Math.hypot(waveA,waveB))
-    }
-    return new T.Plane(normal,-(normal.dot(mesh.position)+limit))
-  })
-}
 
 function bladeTexture() {
   const width = 128, height = 256
@@ -328,5 +309,5 @@ export function createSeaweed(surfaceAt:(x:number,z:number)=>number, random: () 
     }
   }
   advance(0)
-  return {group,advance,setDetail,canopies:clumps.map(({mesh})=>canopyPlanes(mesh))}
+  return {group,advance,setDetail,canopies:clumps.map(({mesh})=>footprintPlanes(mesh))}
 }

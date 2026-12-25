@@ -1,9 +1,12 @@
+import {limitX,limitZ} from './tankDimensions.ts'
 import {Vector3, type Group, type Plane} from 'three'
 import {residentCrawlScale} from './crawl.ts'
 
 // Horizontal envelopes include a posed mantle and projecting appendages, even while turning.
 const eaterRadius=1.70
 const fullCrawlScale=residentCrawlScale(1)
+export type FeedingObstacles={canopies:Plane[][],reefs:Plane[][]}
+const openWater:FeedingObstacles={canopies:[],reefs:[]}
 export function residentRadius(resident:Group,scale=resident.scale.x) {
   return scale*(resident.userData.crawlRadius ?? 1.85)
 }
@@ -20,8 +23,12 @@ export function clearsDisk(from:Vector3,to:Vector3,center:Vector3,radius:number)
   const t=lengthSq ? Math.min(1,-dot/lengthSq) : 0
   return (x+t*dx)**2+(z+t*dz)**2>=radius*radius
 }
-// Clip the travel segment against the canopy enlarged by the feeder's radius.
-function crossesCanopy(from:Vector3,to:Vector3,planes:Plane[],radius:number) {
+// Low, fixed colonies need room for the foot and the turning mantle. Projecting
+// feelers can retract above a rim, but need the full radius beside swaying kelp.
+function reefClearance(eater:Group) {
+  return .8*Math.max(eater.scale.x,fullCrawlScale)
+}
+function crossesFootprint(from:Vector3,to:Vector3,planes:Plane[],radius:number) {
   let enter=0, leave=1
   for (const plane of planes) {
     const a=plane.distanceToPoint(from)-radius, b=plane.distanceToPoint(to)-radius
@@ -33,14 +40,15 @@ function crossesCanopy(from:Vector3,to:Vector3,planes:Plane[],radius:number) {
   return true
 }
 
-export function clearFeedingPath(from:Vector3,to:Vector3,eater:Group,others:Group[],canopies:Plane[][]=[]) {
+export function clearFeedingPath(from:Vector3,to:Vector3,eater:Group,others:Group[],obstacles=openWater) {
   for (const other of others) {
     if (other===eater) continue
     const clearance=eaterRadius*eater.scale.x+residentRadius(other)
     if (!clearsDisk(from,to,other.position,clearance)) return false
   }
-  const clearance=canopyClearance(eater)
-  return !canopies.some(planes=>crossesCanopy(from,to,planes,clearance))
+  const canopy=canopyClearance(eater), reef=reefClearance(eater)
+  return !obstacles.canopies.some(planes=>crossesFootprint(from,to,planes,canopy)) &&
+    !obstacles.reefs.some(planes=>crossesFootprint(from,to,planes,reef))
 }
 
 export function canPassFeeder(from:Vector3,to:Vector3,resident:Group,eater:Group) {
@@ -73,18 +81,17 @@ export function canEnterLane(from:Vector3,to:Vector3,resident:Group,eater:Group,
 
 export type FeedingSeat={point:Vector3, heading:number, cost:number}
 
-export function findFeedingRoute(start:Vector3,seats:FeedingSeat[],eater:Group,others:Group[],canopies:Plane[][]=[],
+export function findFeedingRoute(start:Vector3,seats:FeedingSeat[],eater:Group,others:Group[],obstacles=openWater,
   waypoints:Vector3[] = []) {
   const margin=eaterRadius*eater.scale.x
-  const inside=(p:Vector3)=>Math.abs(p.x)<=4.49-margin && Math.abs(p.z)<=2.74-margin
-  const clear=(a:Vector3,b:Vector3)=>clearFeedingPath(a,b,eater,others,canopies)
+  const inside=(p:Vector3)=>Math.abs(p.x)<=limitX-margin && Math.abs(p.z)<=limitZ-margin
+  const clear=(a:Vector3,b:Vector3)=>clearFeedingPath(a,b,eater,others,obstacles)
   const distance=(a:Vector3,b:Vector3)=>Math.hypot(a.x-b.x,a.z-b.z)
   const goals=seats.filter(s=>inside(s.point) && clear(s.point,s.point))
   if (!goals.length) return
   const nodes=[start,...waypoints.filter(p=>inside(p) && clear(p,p))]
   // Adjacent offset planes meet at a corner the feeder can turn around.
-  const clearance=canopyClearance(eater)+.01
-  for (const planes of canopies) {
+  function addCorners(planes:Plane[],clearance:number) {
     for (const [i,a] of planes.entries()) {
       const b=planes[(i+1)%planes.length]
       const da=clearance-a.constant, db=clearance-b.constant
@@ -93,6 +100,8 @@ export function findFeedingRoute(start:Vector3,seats:FeedingSeat[],eater:Group,o
       if (inside(corner) && clear(corner,corner)) nodes.push(corner)
     }
   }
+  for (const planes of obstacles.canopies) addCorners(planes,canopyClearance(eater)+.01)
+  for (const planes of obstacles.reefs) addCorners(planes,reefClearance(eater)+.01)
   // The octagon's edges pass outside each occupied disk.
   for (const other of others) {
     if (other===eater) continue

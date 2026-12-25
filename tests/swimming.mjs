@@ -4,6 +4,8 @@ import {createAquarium} from '../src/aquarium.ts'
 import {createCrawl} from '../src/crawl.ts'
 import {createSurfaceDrift, freeSurfaceOffset} from '../src/surfaceDrift.ts'
 import {createSeaSlug} from '../src/seaSlug.ts'
+import {waveHeight} from '../src/tankGlass.ts'
+import {waterLevel} from '../src/tankDimensions.ts'
 
 const aquarium=createAquarium()
 const ground=aquarium.heightAt
@@ -38,6 +40,43 @@ for(let tick=0;tick<900;tick++) {
 }
 assert(landed && liftoffs>=2)
 console.log('Natural swimming, landing and tank bounds verified')
+
+// Resolve the body arch and the mantle wave separately in a side view.
+// A rigid lift or panning the whole animal cannot produce either signal.
+{
+  const animal=createSeaSlug(3,'dancer')
+  const crawl=createCrawl(animal.slug,aquarium,.12,1,true,.45)
+  const [mantle,horn]=animal.slug.children
+  const at=(ring,side)=>mantle.getVertexPosition(ring*57+side,new Vector3())
+  const width=()=>at(42,14).z-at(42,42).z
+  const closed=width()
+  const floor=()=>0
+  animal.settleOnGround(floor)
+  crawl.advance(1)
+  const arch=[], left=[], right=[], leading=[], trailing=[]
+  for (let n=0;n<80;n++) {
+    const beat=crawl.swimPhase
+    animal.poseBody(0,1,0,0,0,0,{stroke:1,swimPhase:beat})
+    animal.settleOnGround(floor,1)
+    assert(width()>closed+.25 && horn.rotation.z>1)
+    arch.push(at(84,0).y-at(42,0).y)
+    const wave=(r,c)=>at(r,c).y-at(r,0).y
+    left.push(wave(42,14))
+    right.push(wave(42,42))
+    leading.push(wave(56,14))
+    trailing.push(wave(28,14))
+    crawl.advance(.05)
+  }
+  const peak=values=>values.indexOf(Math.max(...values.slice(0,40)))
+  assert(peak(leading)+10<peak(left) && peak(left)+10<peak(trailing))
+  assert(arch[20]-arch[60]>.95,'The body should arch once per four seconds')
+  assert(Math.max(...left)-Math.min(...left)>.75)
+  for (let n=0;n<40;n++) {
+    assert(Math.abs(left[n]-left[n+40])<1e-5,'Two margin waves per body flexion')
+    assert(Math.abs((left[n]-left[0])-(right[n]-right[0]))<1e-5,'Both sides must rise together')
+  }
+  animal.dispose()
+}
 
 const crowded=createCrawl(new Group(),aquarium,.25,1,true,.45)
 for (let i=0;i<80;i++) {
@@ -121,6 +160,7 @@ dragon.slug.traverse(part => {
   if (part.isMesh && part.geometry.morphAttributes.position?.length === 1) fans.push(part)
 })
 assert.equal(fans.length,6)
+const curls=[]
 for (const fan of fans) {
   const rest = fan.geometry.getAttribute('position')
   const curled = fan.geometry.morphAttributes.position[0]
@@ -129,32 +169,56 @@ for (const fan of fans) {
     if (Math.abs(rest.getZ(i)) > Math.abs(rest.getZ(tip))) tip = i
   }
   assert(new Vector3().fromBufferAttribute(rest,tip).distanceTo(point.fromBufferAttribute(curled,tip)) > .2)
-  dragon.poseBody(0,.35)
-  const start = fan.morphTargetInfluences[0]
-  dragon.poseBody(Math.PI/3,.35)
-  assert(Math.abs(fan.morphTargetInfluences[0]-start) > .05)
+  const weights=[]
+  for (let i=0;i<24;i++) {
+    dragon.poseBody(i*Math.PI/12,.35)
+    weights.push(fan.morphTargetInfluences[0])
+  }
+  const range=Math.max(...weights)-Math.min(...weights)
+  assert(range>.1,'Even the trailing fans must flex at their tips')
+  curls.push(range)
 }
+assert(curls[0]>1.8*curls[2] && curls[2]>1.5*curls[4],'The front pair must lead the stroke')
 drift.advance(0,false)
+dragon.poseBody(drift.phase,.08,drift.crossflow)
+drift.settle(dragon.footPosition)
 const prior=new Vector3()
-let belowSurface = false, returnsToSurface = 0
+let coasting=0, rowing=0, sideDrift=0, lowest=Infinity, highest=-Infinity
 for(let tick=0;tick<2400;tick++){
   prior.copy(dragon.slug.position)
-  drift.advance(.25,false)
+  const effort=drift.advance(.25,false)
+  dragon.poseBody(drift.phase,.08+.92*effort,drift.crossflow)
+  drift.settle(dragon.footPosition)
   const {x,y,z}=dragon.slug.position
   const horizontalStep=Math.hypot(x-prior.x,z-prior.z)
   assert(horizontalStep>.008 && horizontalStep<.08)
-  assert(y>2.08 && y<3.34)
-  assert(Math.abs(y-prior.y)<.11)
-  if (y<2.57) belowSurface = true
-  if (belowSurface && y>3.22) {
-    belowSurface = false
-    returnsToSurface++
+  // Remain belly-up at the interface, including while passing a bend.
+  if (tick%8===0) {
+    const body=dragon.slug.children[0]
+    dragon.slug.updateMatrixWorld()
+    let gap=Infinity
+    for (let j=0;j<body.geometry.attributes.position.count;j++) {
+      body.getVertexPosition(j,point).applyMatrix4(body.matrixWorld)
+      gap=Math.min(gap,waterLevel+waveHeight(point.x,point.z,(tick+1)*.25*.54)-point.y)
+    }
+    assert(gap>0 && gap<=.0031,'The posed foot must touch the surface film from below')
   }
+  assert(Math.abs(y-prior.y)<.02)
+  assert(Math.abs(dragon.slug.rotation.x-Math.PI)<.25)
+  lowest=Math.min(lowest,y)
+  highest=Math.max(highest,y)
+  if (effort<.15) coasting++
+  if (effort>.55) rowing++
+  if (Math.abs(drift.crossflow)>.45) sideDrift++
   assert(Math.abs(x)<=3.7 && Math.abs(z)<=1.99)
 }
-assert(returnsToSurface>=15)
+assert(highest-lowest>.04,'Passing waves should lift and release the animal')
+assert(coasting>1500 && rowing>220 && sideDrift>150,'Drift between brief bouts of rowing')
+// Compare at the same time so a spontaneous rowing bout doesn't mask decay.
+const control=createSurfaceDrift(new Group(),.37,600)
 drift.wake()
-assert(drift.advance(.1,false)>drift.advance(5,false))
+assert(drift.advance(.1,false)-control.advance(.1,false)>.25)
+assert(Math.abs(drift.advance(5,false)-control.advance(5,false))<.04)
 prior.copy(dragon.slug.position)
 drift.advance(0,false)
 assert(dragon.slug.position.equals(prior))
@@ -165,7 +229,7 @@ drift.advance(8,true)
 assert.equal(dragon.slug.position.y,reducedHeight)
 drift.advance(0,false)
 assert.equal(dragon.slug.position.y,reducedHeight)
-console.log('Drift, repeated dips and resurfacing, reduced motion and tap response verified')
+console.log('Surface buoyancy, intermittent rowing, reduced motion and tap response verified')
 
 // Retrigger during decay without resetting the current pose.
 const response=createSurfaceDrift(createSeaSlug(5,'dragon').slug,.37)
@@ -187,7 +251,10 @@ for (let i=0;i<2;i++) {
   for (let tick=0;tick<300;tick++) {
     a.advance(.1,false)
     b.advance(.1,false)
-    assert(nudged.position.equals(untouched.position))
+    assert.equal(nudged.position.x,untouched.position.x)
+    assert.equal(nudged.position.z,untouched.position.z)
+    // A turning animal spans a different set of wave crests.
+    assert(Math.abs(nudged.position.y-untouched.position.y)<.02)
     angle=Math.max(angle,Math.abs(nudged.rotation.y-untouched.rotation.y))
   }
   turns.push(angle)

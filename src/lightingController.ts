@@ -105,6 +105,6 @@ export function createLightingController(scene:T.Scene,renderer:T.WebGLRenderer,
       if (lighting!==mode && (mode==='day' || mode==='dusk' || mode==='night')) applyLighting(mode)
     }
   }
-  return {room,moonReflection,takePortrait,illuminate,prepareView,
+  return {room,moonReflection,takePortrait,illuminate,prepareView,immerse:water.immerse,
     advance:water.advance,get label(){return lightingButtons.find(button=>button.value===lighting)!.textContent!}}
 }

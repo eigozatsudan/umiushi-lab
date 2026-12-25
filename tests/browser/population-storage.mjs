@@ -237,8 +237,9 @@ try {
   await waitCount(a,1)
   assert.deepEqual(await stored(a),lastValid.slice(0,1))
   // The last safe ID leaves no room for another addition. The editor must
-  // offer recovery immediately and allow additions afterwards.
+  // recover an existing IndexedDB tank even if legacy storage is blocked.
   await a.evaluate(async()=>{
+    Object.defineProperty(window,'localStorage',{get(){throw new DOMException('Blocked','SecurityError')}})
     const open=indexedDB.open('umiushi-population')
     await new Promise(resolve=>open.onsuccess=resolve)
     const tx=open.result.transaction('population','readwrite')
@@ -250,6 +251,14 @@ try {
   await a.locator('#population-recover').click()
   await a.locator('#population-recover').waitFor({state:'hidden'})
   assert.equal((await stored(a))[0].number,146)
+  assert(await a.evaluate(async()=>{
+    const open=indexedDB.open('umiushi-population')
+    await new Promise(resolve=>open.onsuccess=resolve)
+    const read=open.result.transaction('population').objectStore('population').getAll(IDBKeyRange.bound(['backup'],['backup',Infinity]))
+    await new Promise(resolve=>read.onsuccess=resolve)
+    open.result.close()
+    return read.result.some(record=>record.lastNumber===Number.MAX_SAFE_INTEGER-1 && record.residents[0].number===145)
+  }),'Recovery must preserve the damaged roster')
   await click(a,'アオウミウシを1匹増やす')
   await waitCount(a,10)
   assert.equal((await stored(a)).at(-1).number,155)

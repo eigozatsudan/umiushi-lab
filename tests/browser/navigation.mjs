@@ -50,12 +50,22 @@ try {
   await page.getByRole('button',{name:'全画面',exact:true}).tap()
   assert.equal(await menu.evaluate(el=>el.parentElement.open),false)
   assert(await focused(tank))
+  const glass=await tank.boundingBox()
+  const screen=page.viewportSize()
+  assert(glass.x>0 && glass.x===glass.y,'The fullscreen rim should surround the canvas evenly')
+  assert.equal(glass.width+2*glass.x,screen.width)
+  assert.equal(glass.height+2*glass.y,screen.height)
+  assert(await tank.evaluate(canvas=>{
+    const {left,top,height}=canvas.getBoundingClientRect()
+    return document.elementFromPoint(left+1,top+height/2)===canvas
+  }),'The inner edge must not intercept tank gestures')
   await page.keyboard.press('Shift+Tab')
   assert(await focused(page.locator('#zoomin')))
   await page.keyboard.press('Tab')
   assert(await focused(tank))
   await page.keyboard.press('Escape')
   assert(await focused(page.locator('#fullscreen')))
+  assert.equal((await tank.boundingBox()).width,screen.width,'The rim should disappear after exiting fullscreen')
 
   await page.locator('#capture').tap()
   await page.locator('#saved-link').tap()
@@ -78,14 +88,19 @@ try {
   await page.locator('#tank-status').waitFor({state:'detached'})
   assert(await page.locator('#first-tip').evaluate(el=>el.hidden))
 
-  for (const [width,height] of [[320,568],[568,320],[781,760],[1366,768]]) {
+  for (const [width,height] of [[320,568],[568,320],[781,760],[961,750],[970,750],[1161,750],[1366,768]]) {
     await page.setViewportSize({width,height})
     await page.locator(width>780 ? '.bar #feed-menu' : '.observation-controls #feed-menu').waitFor()
-    for (const name of ['全景に戻る','水面から見る','目印']) {
+    for (const name of ['全景に戻る','水面から見る','目印','小魚']) {
       assert(await page.getByRole('button',{name,exact:true}).isVisible(),name+' at '+width)
     }
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),String(width))
     assert(await page.locator('.lighting-shortcuts').evaluate(el=>el.getBoundingClientRect().right<=innerWidth))
+    assert(await page.locator('.view-tools button').evaluateAll(buttons=>buttons.every(button=>{
+      const label=document.createRange()
+      label.selectNodeContents(button)
+      return label.getBoundingClientRect().height<1.5*parseFloat(getComputedStyle(button).lineHeight)
+    })),'View buttons should stay on one line at '+width)
   }
   assert.deepEqual(errors,[])
 } finally {

@@ -134,16 +134,27 @@ export function createCrawl(slug: T.Group, aquarium: ReturnType<typeof createAqu
   function strokeAmount() {
     return action==='swim' && moving ? T.MathUtils.smoothstep(Math.min(boutTime,duration-boutTime),0,1.7) : 0
   }
+  // A full body flexion lasts about four seconds. The mantle waves and
+  // the small changes in forward speed use the same clock.
+  function swimPhase(time:number) {
+    return time*Math.PI/2
+  }
   function swimAmount() {
     if (action!=='swim' || !moving) return 0
     // Let the mantle start a stroke against the ground before the foot releases.
-    const glide=1-.18*T.MathUtils.smoothstep(Math.sin(boutTime*.8),0,1)
+    const glide=1-.075*T.MathUtils.smoothstep(Math.sin(swimPhase(boutTime)),0,1)
     return swimRoom*glide*T.MathUtils.smootherstep(boutTime,1.2,6.2)*T.MathUtils.smootherstep(duration-boutTime,0,4.8)
+  }
+  function inspect(time:number) {
+    // Briefly slow and sample the substrate in the middle of a longer crawl.
+    if (action!=='crawl') return 0
+    const peak=duration*(.5+.12*Math.sin(start*2*Math.PI))
+    return T.MathUtils.smoothstep(duration,14,22)*(1-T.MathUtils.smootherstep(Math.abs(time-peak),.3,2.6))
   }
   function strideAt(time:number) {
     if (action==='stretch') return entryEffort>0 ? 1-T.MathUtils.smoothstep(time,0,transition) : 0
     if (action==='pause') return T.MathUtils.smoothstep(Math.abs(time-duration/2),1,3)
-    return 1
+    return 1-.55*inspect(time)
   }
   // A brief look ahead as the foot starts moving, or a longer search while
   // planted. Leave time to lower the head before resuming a stride.
@@ -153,7 +164,7 @@ export function createCrawl(slug: T.Group, aquarium: ReturnType<typeof createAqu
     if (action==='stretch') return rise*T.MathUtils.smootherstep(duration-boutTime,0,1.65)
     const start=.65*(1-entryEffort)*rise*(1-T.MathUtils.smootherstep(boutTime,1.65,3.8))
     const pause=action==='pause' ? 1-T.MathUtils.smootherstep(Math.abs(boutTime-duration/2),.4,2.5) : 0
-    return Math.max(start,pause)
+    return Math.max(start,pause,.36*inspect(boutTime))
   }
   function startBout(next:CrawlAction, effort:number) {
     entryEffort = effort
@@ -211,8 +222,10 @@ export function createCrawl(slug: T.Group, aquarium: ReturnType<typeof createAqu
       // Settle gradually behind a resting neighbour, then lift again as the gap opens.
       swimRoom+=T.MathUtils.clamp(pace-swimRoom,-step*.32,step*.32)
       const effort = activityAt(boutTime + step/2)
-      const pulse = Math.sin((elapsed + step/2) * .8)
-      let travel=Math.min(roomToMove,step * pace * effort * strideAt(boutTime+step/2) * (crawlSpeed + .01 * pulse + .15 * swimAmount()))
+      const pulse = Math.sin((elapsed + step/2) * .8+start*2*Math.PI)
+      const thrust=.15+.045*Math.cos(2*swimPhase(boutTime+step/2))
+      const speed=crawlSpeed+.005*pulse+thrust*swimAmount()
+      let travel=Math.min(roomToMove,step * pace * effort * strideAt(boutTime+step/2) * speed)
       const blocked=travel>0 && canMove && !canMove(slug.position,path.getPointAt(((distance+travel)%length)/length,candidate))
       passage=T.MathUtils.clamp(passage+(blocked ? -step : step)/transition,0,1)
       travel*=blocked ? 0 : passageEffort()
@@ -250,5 +263,6 @@ export function createCrawl(slug: T.Group, aquarium: ReturnType<typeof createAqu
     setProgress(progress:number) { distance=progress*length },
     get bend() { return bend }, get reflex() { return reflex() }, get probe() { return probeAmount() },
     get stride() { return strideAt(boutTime) },
+    get swimPhase() { return swimPhase(boutTime) },
     get swim() { return swimAmount()*passageEffort() }, get stroke() { return strokeAmount()*passageEffort() }, get progress() { return distance / length }}
 }

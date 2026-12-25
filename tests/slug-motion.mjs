@@ -101,6 +101,14 @@ for (const kind of ['blue','anna','verconis','dancer']) {
   const top=at(20*41),sole=at(20*41+20)
   animal.poseBody(-Math.PI/2,1)
   assert(sole.x-at(20*41+20).x>2*(top.x-at(20*41).x))
+  // The head can sweep widely while the middle of the sole glides straight.
+  const centre=[], nose=[]
+  for (let step=0;step<32;step++) {
+    animal.poseBody(0,1,0,0,0,0,{footPhase:step*Math.PI/16})
+    centre.push(at(20*41+20).z)
+    nose.push(at(40*41).z)
+  }
+  assert(span(centre)<.035 && span(nose)>.28)
   animal.poseBody(.4,.08,0,0,1,0,{tailTurn:0})
   const head=at(40*41),tail=at(0)
   animal.poseBody(.4,.08,0,0,1,0,{tailTurn:1})
