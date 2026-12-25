@@ -10,7 +10,7 @@ import {createLightingController} from './lightingController'
 import {createCameraController} from './cameraController'
 import {createSpecimenManager} from './specimenManager'
 
-export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>void): Promise<CaptureObservation> {
+export async function startScene(canvas: HTMLCanvasElement, compactLayout: MediaQueryList, onFirstFrame?:()=>void): Promise<CaptureObservation> {
   const mobile = matchMedia('(pointer: coarse), (max-width: 780px)')
   const renderer = new T.WebGLRenderer({canvas, alpha:true, antialias:true, powerPreference:'low-power'})
   renderer.shadowMap.enabled = true
@@ -18,7 +18,6 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
   renderer.setClearColor(0,0)
   const scene = new T.Scene()
   const viewport = document.getElementById('viewport')!
-  const viewer = viewport.parentElement!
   const surfaceSwimmers:T.Group[]=[]
   const aquarium=createAquarium(surfaceSwimmers)
   const lighting=createLightingController(scene,renderer,aquarium,viewport,mobile)
@@ -29,21 +28,6 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
   shadeSand(aquarium.floor,heightAt)
   const snail=createSnail(heightAt)
   tank.add(snail.group)
-  const compactLayout=matchMedia('(max-width: 780px), (orientation: landscape) and (max-width: 1024px) and (max-height: 520px)')
-  const observationControls=document.querySelector<HTMLElement>('.observation-controls')!
-  const feedingControls=document.querySelector<HTMLElement>('.feeding-controls')!
-  function placeObservationControls() {
-    if (compactLayout.matches) {
-      viewer.append(observationControls)
-      observationControls.append(feedingControls)
-    } else {
-      viewer.insertBefore(feedingControls,viewport)
-      document.querySelector('aside .spec')!.prepend(observationControls)
-    }
-  }
-  placeObservationControls()
-  compactLayout.addEventListener('change',placeObservationControls)
-
   const reduced=matchMedia('(prefers-reduced-motion: reduce)')
   let provisional=false
   const residents=await readPopulation().catch(error=>{
@@ -131,16 +115,17 @@ export async function startScene(canvas: HTMLCanvasElement, onFirstFrame?:()=>vo
     visibility()
     view.clearMarker()
     live.textContent='描画を一時停止'
+    live.classList.add('paused')
     online.textContent='RENDERER OFFLINE'
   })
   canvas.addEventListener('webglcontextrestored',()=>{
     live.textContent=liveLabel
+    live.classList.remove('paused')
     online.textContent='● SYSTEM ONLINE'
     manager.showPortrait()
     visibility()
   })
   visibility()
-  lighting.enable()
   return ()=>{
     if (renderer.getContext().isContextLost()) throw new Error('WebGL context lost')
     renderView(performance.now())

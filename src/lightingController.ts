@@ -3,7 +3,7 @@ import type {createAquarium} from './aquarium'
 import {createPortraitRenderer} from './portrait'
 import {createRoom} from './room'
 import {createBedCaustics, createWaterLight} from './waterLight'
-import {lightingForHour, lightingPresets} from './lighting'
+import {lightingForHour, lightingPresets, type LightingMode} from './lighting'
 import {createContactShade} from './contactShade'
 import type {Specimen} from './specimenManager'
 
@@ -13,21 +13,8 @@ export function createLightingController(scene:T.Scene,renderer:T.WebGLRenderer,
   const light = new T.DirectionalLight()
   const waterLight = createWaterLight(mobile.matches)
   const moonReflection = new T.Uniform(0)
-  const lighting = document.querySelector<HTMLSelectElement>('#lighting')!
-  const shortcuts = document.querySelector<HTMLElement>('.lighting-shortcuts')!
-  const lightingButtons = Array.from(lighting.options,option=>{
-    const button = document.createElement('button')
-    button.type = 'button'
-    button.value = option.value
-    button.textContent = option.text
-    button.onclick = ()=>{
-      if (lighting.value===button.value) return
-      lighting.value = button.value
-      applyLighting()
-    }
-    shortcuts.append(button)
-    return button
-  })
+  const lightingButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.lighting-shortcuts button'))
+  let lighting:LightingMode='day'
   const room = createRoom()
   const shade=createContactShade()
   const water=createBedCaustics(aquarium.surfaces,waterLight.map!,shade.map)
@@ -36,9 +23,8 @@ export function createLightingController(scene:T.Scene,renderer:T.WebGLRenderer,
   const inspectionLight = new T.PointLight(0xffe6b8,0,2.2)
   const tapHint = document.getElementById('tap-hint')!
   let lightUntil = 0
-  function applyLighting() {
-    const value = lighting.value
-    const mode = value==='night' || value==='dusk' ? value : 'day'
+  function applyLighting(mode:LightingMode) {
+    lighting=mode
     const preset = lightingPresets[mode]
     for (const button of lightingButtons) button.setAttribute('aria-pressed',String(button.value===mode))
     ambient.color.setHex(preset.sky)
@@ -63,8 +49,6 @@ export function createLightingController(scene:T.Scene,renderer:T.WebGLRenderer,
     water.density.value=preset.density
     room.setLighting(mode)
     aquarium.setWaterColor(mode)
-    aquarium.waterSurface.material.uniforms.tint.value.setHex(preset.water)
-    aquarium.waterSurface.material.uniforms.nightGlass.value=mode==='night' ? 1 : 0
     water.strength.value=preset.caustics
     roomBackground.setHex(preset.room)
     viewport.classList.toggle('night', mode==='night')
@@ -72,7 +56,7 @@ export function createLightingController(scene:T.Scene,renderer:T.WebGLRenderer,
     lightUntil = 0
     inspectionLight.intensity = 0
   }
-  applyLighting()
+  applyLighting('day')
   scene.add(ambient,light,waterLight,waterLight.target,inspectionLight)
   const portrait = createPortraitRenderer(renderer,[ambient,light,waterLight])
   function takePortrait(...args:Parameters<typeof portrait>) {
@@ -82,8 +66,7 @@ export function createLightingController(scene:T.Scene,renderer:T.WebGLRenderer,
     finally { water.active.value=true }
   }
   // Keep the specimen portraits in daylight while the tank follows local time at startup.
-  lighting.value = lightingForHour(new Date().getHours())
-  applyLighting()
+  applyLighting(lightingForHour(new Date().getHours()))
   scene.background = roomBackground
 
   function resizeShadow() {
@@ -98,7 +81,7 @@ export function createLightingController(scene:T.Scene,renderer:T.WebGLRenderer,
   mobile.addEventListener('change',resizeShadow)
 
   function illuminate(ray:T.Ray,waterBounds:T.Box3,hit?:T.Intersection) {
-    if (lighting.value==='night') {
+    if (lighting==='night') {
       const point=hit?.point ?? ray.intersectBox(waterBounds,new T.Vector3())
       if (point) {
         // Aim from the viewer's side so a tap on a rock lights its visible face.
@@ -113,13 +96,15 @@ export function createLightingController(scene:T.Scene,renderer:T.WebGLRenderer,
     water.immerse(snail)
     shade.update(residents,snail,aquarium.heightAt)
     inspectionLight.intensity=2.4*T.MathUtils.clamp((lightUntil-time)/1000,0,1)
-    moonReflection.value=lighting.value==='night' ? 1 : 0
+    moonReflection.value=lighting==='night' ? 1 : 0
     room.updateView(camera)
   }
-  function enable() {
-    lighting.addEventListener('change',applyLighting)
-    lighting.disabled=false
+  for (const button of lightingButtons) {
+    button.onclick=()=>{
+      const mode=button.value
+      if (lighting!==mode && (mode==='day' || mode==='dusk' || mode==='night')) applyLighting(mode)
+    }
   }
-  return {room,moonReflection,takePortrait,illuminate,prepareView,enable,
-    advance:water.advance,get label(){return lighting.selectedOptions[0].text}}
+  return {room,moonReflection,takePortrait,illuminate,prepareView,
+    advance:water.advance,get label(){return lightingButtons.find(button=>button.value===lighting)!.textContent!}}
 }

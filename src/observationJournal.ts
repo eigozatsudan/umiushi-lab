@@ -130,7 +130,8 @@ export function setupObservationJournal(canvas:HTMLCanvasElement, capture?:Captu
     }
     updatePhotoScale()
   }
-  const captureLabel = button.textContent
+  const captureText = button.querySelector('span')!
+  const captureLabel = captureText.textContent
   let feedbackTimer = 0
   let captureNumber=0, encodedNumber=0, migrationBlocked=false
   const waitLabel='撮影する（履歴更新待ち）'
@@ -140,7 +141,7 @@ export function setupObservationJournal(canvas:HTMLCanvasElement, capture?:Captu
       (capture ? '撮影は続けられます。閉じると写真を自動で保存します。' : '閉じると観察履歴を表示します。')
     if (capture && encodedNumber===captureNumber) {
       button.disabled=false
-      button.textContent=waitLabel
+      captureText.textContent=waitLabel
     }
   }
   const formatter = new Intl.DateTimeFormat('ja-JP',{dateStyle:'medium',timeStyle:'medium'})
@@ -195,7 +196,7 @@ export function setupObservationJournal(canvas:HTMLCanvasElement, capture?:Captu
           notice.remove()
           enlarge.focus({preventScroll:true})
         }
-        if (button.textContent==='一時表示のみ') button.textContent=captureLabel
+        if (captureText.textContent==='一時表示のみ') captureText.textContent=captureLabel
         status.textContent='観察カードをこの端末に保存しました。'
       } catch {
         notice.textContent='未保存です。再保存できませんでした。ページを閉じると写真が消えます。'
@@ -288,7 +289,7 @@ export function setupObservationJournal(canvas:HTMLCanvasElement, capture?:Captu
       more.textContent='読み込みを再試行'
     } finally {
       migrationBlocked=false
-      if (capture && button.textContent===waitLabel) button.textContent=captureLabel
+      if (capture && captureText.textContent===waitLabel) captureText.textContent=captureLabel
       more.disabled=false
     }
   }
@@ -301,7 +302,7 @@ export function setupObservationJournal(canvas:HTMLCanvasElement, capture?:Captu
     const number=++captureNumber
     window.clearTimeout(feedbackTimer)
     button.classList.remove('saved')
-    button.textContent = '保存中…'
+    captureText.textContent = '保存中…'
     button.disabled = true
     try {
       // Copy immediately after rendering, before WebGL clears its drawing buffer.
@@ -322,22 +323,22 @@ export function setupObservationJournal(canvas:HTMLCanvasElement, capture?:Captu
         id=await saveCard(card)
         if (number===captureNumber) {
           status.textContent = '観察カードをこの端末に保存しました。'
-          button.textContent = '✓ 保存しました'
+          captureText.textContent = '✓ 保存しました'
           button.classList.add('saved')
         }
       } catch {
         status.textContent = '端末に保存できませんでした。カードはページを閉じるまで表示されます。'
-        if (number===captureNumber) button.textContent = '一時表示のみ'
+        if (number===captureNumber) captureText.textContent = '一時表示のみ'
       }
       display(card,id)
     } catch {
       status.textContent = '撮影できませんでした。水槽が表示されてからもう一度お試しください。'
-      button.textContent = '撮影できません'
+      captureText.textContent = '撮影できません'
     } finally {
       if (number===captureNumber) {
         button.disabled = false
         feedbackTimer = window.setTimeout(()=>{
-          button.textContent = captureLabel
+          captureText.textContent = captureLabel
           button.classList.remove('saved')
         },2400)
       }

@@ -73,8 +73,11 @@ export function startObservationSearch(target:T.Vector3, distance:number | ((dir
   minimumVisible=samples.length) {
   const best=preferred.clone(), eye=new T.Vector3()
   let bestCount=-1
-  function* visible(direction:T.Vector3) {
+  function eyeAt(direction:T.Vector3) {
     eye.copy(target).addScaledVector(direction,typeof distance==='number' ? distance : distance(direction))
+  }
+  function* visible(direction:T.Vector3) {
+    eyeAt(direction)
     let count=0, hidden=0
     for (const sample of samples) {
       if (!blocked(eye,sample)) count++
@@ -89,8 +92,29 @@ export function startObservationSearch(target:T.Vector3, distance:number | ((dir
     return count
   }
   function* search() {
-    if ((yield* visible(preferred))>=minimumVisible) return
-    const yaw=Math.atan2(preferred.x,preferred.z)
+    // On first focus, check the centre and both ends before tracing every
+    // plume. A single ray through a gap in the seaweed can miss a whole blade.
+    if (minimumVisible===samples.length && samples.length>=2) {
+      const probes=[target,samples[0],samples[1]]
+      const opposite=new T.Vector3(-preferred.x,preferred.y,-preferred.z)
+      let most=0
+      for (const direction of [preferred,opposite,preferred.clone().setY(3).normalize()]) {
+        eyeAt(direction)
+        let count=0
+        for (const sample of probes) {
+          if (!blocked(eye,sample)) count++
+          if (count>most) {
+            most=count
+            best.copy(direction)
+          }
+          yield
+        }
+        if (most===probes.length) break
+      }
+    }
+    const initial=best.clone()
+    if ((yield* visible(initial))>=minimumVisible) return
+    const yaw=Math.atan2(initial.x,initial.z)
     const candidate=new T.Vector3()
     for (const elevation of [Math.asin(preferred.y),Math.PI/3,Math.PI*.47,Math.PI/5]) {
       for (const turn of [0,1,-1,2,-2,3,-3,4]) {

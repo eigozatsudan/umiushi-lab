@@ -1,10 +1,10 @@
 import * as T from 'three'
 
 const pigments = {
-  kelp:[0x123e33,0x9dce4d],
-  ribbon:[0x0a4647,0x48c493],
-  red:[0x501531,0xf26058],
-  amber:[0x51341c,0xe3b345],
+  kelp:[0x123e33,0xb0e850],
+  ribbon:[0x0a4647,0x5cdca0],
+  red:[0x671937,0xff6954],
+  amber:[0x623716,0xffbf45],
 }
 type Frond = keyof typeof pigments
 
@@ -112,14 +112,16 @@ function createClump(height:number, form:Frond, spreadX:number, spreadZ:number,
     }
   }
 
-  function blade(base: T.Vector3, angle: number, length: number, reach: number, width: number) {
-    const phase = random()*2*Math.PI, twist = (random()-.5)*1.9
-    const tint = random()*.25
-    const rows = branched ? 9 : 38, cols = 6
+  function blade(base:T.Vector3,angle:number,length:number,reach:number,width:number,young=false) {
+    const phase = young ? angle : random()*2*Math.PI
+    const twist = young ? 1.4*Math.sin(angle) : (random()-.5)*1.9
+    const tint = young ? .19 : random()*.25
+    const rows = young ? 12 : branched ? 9 : 38, cols = 6
     const start = positions.length/3
     for (let row=0; row<=rows; row++) {
       const t = row/rows
       const arc = reach*(.25*t+.75*t*t)
+      const rise = young ? Math.sin(1.95*t) : t
       const wobble = length*(ribbon ? .14 : .085)*t*Math.sin((ribbon ? 7 : 5)*t+phase)
       const cx = base.x+Math.cos(angle)*arc-Math.sin(angle)*wobble
       const cz = base.z+Math.sin(angle)*arc+Math.cos(angle)*wobble
@@ -128,17 +130,17 @@ function createClump(height:number, form:Frond, spreadX:number, spreadZ:number,
       const spread = width*(.045+.955*taper**(ribbon ? .38 : .57))
       for (let col=0; col<=cols; col++) {
         const side = 2*col/cols-1
-        const ripple = Math.sin(24*t+phase+side*1.8)
-        const frill = Math.sin(47*t+phase+3*side)
+        const ripple = Math.sin((young ? 8 : 24)*t+phase+side*1.8)
+        const frill = Math.sin((young ? 14 : 47)*t+phase+3*side)
         const lobes = form==='red' ? .34*Math.sin(18*t+phase) : .09*frill
         const notch = Math.max(0,Math.sin(57*t+phase*8))**8*Math.max(0,Math.sin(phase+side*2+t*6))
         const span = side*spread*(1+.14*ripple+lobes-.27*notch*side**4)
         const fold = spread*(.27*(1-side*side)+.085*(col===3 ? 1 : 0)+side*side*(.36*ripple+.20*frill))
         positions.push(cx-Math.sin(yaw)*span+Math.cos(yaw)*fold,
-          base.y+length*t+.18*span*Math.sin(yaw-angle),cz+Math.cos(yaw)*span+Math.sin(yaw)*fold)
+          base.y+length*rise+.18*span*Math.sin(yaw-angle),cz+Math.cos(yaw)*span+Math.sin(yaw)*fold)
         const tip = .06+tint+.47*t+.25*Math.abs(side)**3+.06*ripple
         pigment.copy(dark).lerp(light,tip).multiplyScalar(.52+.56*T.MathUtils.smoothstep(t,0,.42))
-        const age=T.MathUtils.smoothstep(t,.67,1)*tint*1.9
+        const age=young ? 0 : T.MathUtils.smoothstep(t,.67,1)*tint*1.9
         pigment.r+=age*.35
         pigment.g*=1-age*.42
         colors.push(pigment.r,pigment.g,pigment.b)
@@ -151,7 +153,7 @@ function createClump(height:number, form:Frond, spreadX:number, spreadZ:number,
     }
     // Reuse the same vertices and current poses at distance. Keep the midrib
     // and both margins, reducing tessellation between them.
-    const step=branched ? 3 : 2
+    const step=branched || young ? 3 : 2
     for (let row=0;row<rows;row+=step) for (let col=0;col<cols;col+=3) {
       const a=start+row*(cols+1)+col, b=a+step*(cols+1)
       distant.push(a,a+3,b,a+3,b+3,b)
@@ -204,6 +206,17 @@ function createClump(height:number, form:Frond, spreadX:number, spreadZ:number,
     base.set(dx*.035,0,dz*.035)
     blade(base,angle+.32,.17*size,.24*size,.042*size)
   }
+  // Short fans fill the gaps under the canopy. Keep the taller fronds' random
+  // stream independent of the number of new shoots and anchor each separately.
+  const shoots=height<1 ? 9 : 14
+  for (let n=0;n<shoots;n++) {
+    stems.push(positions.length/3)
+    const angle=n*2.4+height
+    const length=height*(.14+.21*(.5+.5*Math.sin(angle*3.2)))
+    const reach=height*(.115+.045*Math.cos(angle*1.7))
+    base.set(.037*Math.cos(angle),0,.037*Math.sin(angle))
+    blade(base,angle,length,reach,length*(ribbon ? .125 : .25),true)
+  }
   const geometry = new T.BufferGeometry()
   const rest = new T.Float32BufferAttribute(positions,3)
   geometry.setAttribute('position',rest)
@@ -243,9 +256,10 @@ function createClump(height:number, form:Frond, spreadX:number, spreadZ:number,
   geometry.morphTargetsRelative = true
   // Translate each stem and all its branches together after baking the sway.
   stems.push(rest.count)
-  for (let n=0; n<count; n++) {
+  for (let n=0; n<stems.length-1; n++) {
     let y=Infinity
-    for (let i=stems[n]; i<stems[n]+(branched ? 5 : 7); i++) {
+    const roots=branched && n<count ? 5 : 7
+    for (let i=stems[n]; i<stems[n]+roots; i++) {
       y=Math.min(y,rootHeight(rest.getX(i),rest.getZ(i))-rest.getY(i))
     }
     for (let i=stems[n]; i<stems[n+1]; i++) rest.setY(i,rest.getY(i)+y)
@@ -279,7 +293,7 @@ export function createSeaweed(surfaceAt:(x:number,z:number)=>number, random: () 
         float across = abs(2.0*vMapUv.x-1.0);
         float thin = smoothstep(.12,.85,across)*(.28+.72*smoothstep(.15,.93,vMapUv.y));
         float backlight = max(0.0,-dot(normal,light.direction));
-        result.directDiffuse += light.color*blade.diffuseColor*vec3(1.0,.92,.53)*thin*backlight*.93;
+        result.directDiffuse += light.color*blade.diffuseColor*vec3(1.0,.92,.53)*(.14+.8*thin)*backlight;
       }
       #undef RE_Direct
       #define RE_Direct lightBlade

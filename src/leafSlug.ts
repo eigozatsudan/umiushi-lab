@@ -5,7 +5,7 @@ const foldWave = (u:number, side:number) => Math.sin(16*u+.85*side)+.28*Math.sin
 
 // Each cross-section runs from the dorsal groove over both lips to the foot.
 export function appendLeafVertex(points: number[], u: number, s: number, c: number) {
-  const taper = Math.sin(Math.PI*u)**.62
+  const taper = Math.sin(Math.PI*u)**(.62-.24*smooth(u,.78,.99))
   const head = Math.exp(-(((u-.86)/.11)**2))
   const mantle = smooth(u,0,.16)*(1-smooth(u,.64,.81))
   const wave = foldWave(u,s)
@@ -14,13 +14,14 @@ export function appendLeafVertex(points: number[], u: number, s: number, c: numb
   const radius = taper*(.27+.23*head+.26*mantle)
   const roll = .5+.5*Math.tanh(1.8*wave)
   const z = spine + radius*s*(1 - .24*c + mantle*.16*wave) - s*lip*(.065+.09*roll)
-  const y = .09 + taper*((.16+.13*head)*(1+c) + lip*(.53+.22*wave+.13*c*roll))
+  const frill=.033*Math.sin(47*u+2*s)*lip**2
+  const y = .09 + taper*((.16+.13*head)*(1+c) + lip*(.53+.22*wave+.13*c*roll)+frill)
   points.push((u-.5)*2.6,y,z)
 }
 
 export function paintLeafMantle(pixels: Uint8Array, width: number, height: number, variant=0) {
-  const olive = new T.Color(0x98a857), butter = new T.Color(0xe5dd7d)
-  const dark = new T.Color(0x342c24), orange = new T.Color(0xf3a33c)
+  const olive = new T.Color(0x608c38), butter = new T.Color(0xe3ec84)
+  const dark = new T.Color(0x251c1a), orange = new T.Color(0xff8d21)
   const cream = new T.Color(0xf8f4cf), color = new T.Color()
   // One irregular fleck per occupied cell. Wrap the rows across the dorsal seam.
   let seed = 1673+Math.imul(variant,2654435761)
@@ -39,14 +40,17 @@ export function paintLeafMantle(pixels: Uint8Array, width: number, height: numbe
     for (let x=0; x<width; x++) {
       const u = (x+.5)/width
       const mottle = Math.sin(17*u+3*Math.cos(2*Math.PI*v))*Math.cos(6*Math.PI*v+8*u)
-      color.copy(olive).lerp(butter,.49+.22*mottle+.16*Math.sin(Math.PI*side*2))
+      color.copy(olive).lerp(butter,.37+.28*mottle+.16*Math.sin(Math.PI*side*2))
       const lip = smooth(u,.035,.14)*(1-smooth(u,.67,.80))
-      const vein=17*u+1.1*Math.sin(7*side)+.17*mottle
-      const branch=Math.abs(Math.sin(Math.PI*(vein+.28*Math.sin(27*side+12*u))))
-      const network=(1-smooth(Math.abs(Math.sin(Math.PI*vein)),.02,.19))+.57*(1-smooth(branch,0,.14))
-      const foldArea=lip*smooth(side,0,.07)*(1-smooth(side,.18,.28))
+      // Branching veins fan out from the groove and return down the outer wall.
+      const span=Math.min(side,.5-side)
+      const vein=16*u+.92*Math.sin(8*span)+.23*mottle+.14*Math.sin(27*u)
+      const branch=Math.abs(Math.sin(Math.PI*(vein+.34*Math.sin(39*span+12*u))))
+      const network=(1-smooth(Math.abs(Math.sin(Math.PI*vein)),.01,.19))+.54*(1-smooth(branch,0,.14))
+      const foldArea=lip*smooth(span,.025,.095)*(1-smooth(span,.18,.23))
       const shade=1-smooth(Math.abs(Math.sin(Math.PI*(vein-.059))),0,.24)
-      color.lerp(olive,.58*shade*foldArea).lerp(cream,.50*network*foldArea)
+      color.lerp(olive,.74*shade*foldArea).lerp(cream,.42*network*foldArea)
+      color.multiplyScalar(1-.41*lip*(1-smooth(side,.01,.11)))
       const col = Math.floor(u*columns), row = Math.floor(v*rows)
       const fleck = flecks[row*columns+col]
       const radius = Math.hypot((u*columns-col-fleck.x)/fleck.rx,(v*rows-row-fleck.y)/fleck.ry)
@@ -61,6 +65,8 @@ export function paintLeafMantle(pixels: Uint8Array, width: number, height: numbe
       // The exposed inner edge is paler where the lip rolls over.
       color.lerp(cream,lip*(.24+.46*fold)*Math.exp(-((edge+.021)**2)/.000055))
       color.lerp(dark,lip*(1-smooth(distance,inkWidth,inkWidth+.004)))
+      const eye=Math.hypot((u-.786)/.010,(side-.135)/.016)
+      color.lerp(cream,.56*(1-smooth(eye,1,1.7))).lerp(dark,1-smooth(eye,.69,1.12))
       color.convertLinearToSRGB()
       const index = 4*(y*width+x)
       pixels[index] = Math.round(255*color.r)
@@ -83,16 +89,17 @@ export function createLeafRhinophore() {
     indices.push(a,b,c,end+c,end+b,end+a)
   }
   geometry.setIndex(indices)
-  const green = new T.Color(0xbcc779), orange = new T.Color(0xed9839)
+  const green = new T.Color(0xa3c363), orange = new T.Color(0xff982e)
   const lip = new T.Color(0x71532f)
   const colors: number[] = []
   const color = new T.Color()
   const position = geometry.getAttribute('position')
   for (let i=0; i<position.count; i++) {
     const y = position.getY(i)
-    color.copy(green).lerp(orange,smooth(y,.29,.45))
-    if (i%profile.length >= 5) color.setHex(0x59412d)
     const seam = Math.floor(i/profile.length)/segments
+    color.copy(green).lerp(orange,smooth(y,.26,.44))
+    color.multiplyScalar(.94+.18*Math.cos(6*Math.PI*seam+3*y))
+    if (i%profile.length >= 5) color.setHex(0x59412d)
     if (y>.18 && (seam<.05 || seam>.95)) color.lerp(lip,.65)
     position.setX(i,position.getX(i)+.044*(y/.48)**2)
     position.setY(i,y+.036*(y/.48)**2*Math.sin(2*Math.PI*seam+.4))

@@ -5,6 +5,14 @@ import {createRhinophore, createTentacle, createGillPlume, createCerataFan, crea
 
 import {blueBiteReach, type Species} from './species.ts'
 
+// Breadth of the mantle, height of the back and depth of the folds above the foot.
+const profiles = {
+  blue:     {breadth:.86, height:1.12, fold:.073, waves:24},
+  anna:     {breadth:1.01,height:.97,  fold:.088, waves:19},
+  verconis: {breadth:.68, height:1.20, fold:.038, waves:17},
+  dancer:   {breadth:1.44,height:.89,  fold:.22,  waves:22},
+}
+
 // Keep the model root separate from its local deformation for future GLB models.
 export function createSeaSlug(variant = 0, species: Species = 'blue') {
   const dancer = species === 'dancer'
@@ -16,42 +24,48 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
   const cerata=surface || species==='exoptata'
   const leaf=species==='leaf'
   const skirt=!leaf && !cerata
-  const rings = dancer ? 84 : 40, slices = dancer ? 56 : 40
+  const rings = dancer ? 84 : leaf ? 60 : 40, slices = dancer ? 56 : 40
+  const rhythm=(variant%197)*2.39996
+  const chin=new Float32Array(rings+1)
   for (let i = 0; i <= rings; i++) {
-    // Pack the last two rings closer to the mouth to round off the nose.
+    // Slow the longitudinal spacing to zero at the pole. The foremost
+    // rings turn under the head instead of continuing down to the sole.
     const section=i/rings
-    const u=skirt && !dancer && section>.925 ? 1-.075*((1-section)/.075)**1.7 : section
-    const head=cerata || dancer ? 0 : T.MathUtils.smoothstep(u,.71,1)
-    const width = Math.pow(Math.sin(Math.PI * u), dancer ? .42 : .57-.19*head) * (.48 + .22 * u)
-    const bend = .18 * Math.sin(5*u)
+    const front=T.MathUtils.clamp((section-.85)/.15,0,1)
+    const u=section+.15*front*front*(1-front)
+    const head=T.MathUtils.smoothstep(u,.57,.9)
+    const width = i===rings ? 0 : Math.sin(Math.PI*u)**(dancer ? .42 : .56-.17*head)*(.48+.22*u)
+    // Keep the blue slug's mouth low against the rock for grazing.
+    const bend = (species==='blue' ? .15 : .18-.07*head)*Math.sin(5*u)
+    chin[i]=(species==='blue' ? .012 : skirt ? .115 : .045)*front**5
     for (let j = 0; j <= slices; j++) {
       const a = j / slices * Math.PI * 2, s = Math.sin(a), c = Math.cos(a)
       if (leaf) {
         appendLeafVertex(pos,u,s,c)
       } else if (cerata) {
         const taper = .52+.48*T.MathUtils.smoothstep(u,0,.52)
-        pos.push((u-.5)*2.6,.09+width*(.19+.36*c),width*.37*taper*s+bend)
+        const cheek=1+.28*head
+        pos.push((u-.5)*2.6,.09+width*(.19+.36*c)*cheek,width*.37*taper*cheek*s+bend)
       } else {
-        const fold = dancer
-          ? .22*Math.sin(22*u+1.6*s+.8*Math.sin(6*u))+.055*Math.sin(46*u-2.3*s)
-          : .13*Math.cos(29*u+2*s)
-        const ripple = fold*width*s*s
-        const mantle = T.MathUtils.smoothstep(u,.08,.21)
-        const front=T.MathUtils.smoothstep(u,.91,1)
-        const rim = Math.pow(Math.abs(s),dancer ? 3 : 6)*mantle*(1-front)
-        const breadth = dancer ? 1.44 : species==='verconis' ? .72 : .98
-        const foot = T.MathUtils.smoothstep(-c,.08,.64)
-        // A narrow waist under the overhanging mantle separates its rolled
-        // edge from the paler, spreading sides of the foot.
-        const waist=dancer ? 0 : Math.sin(Math.PI*foot)*(.12+.04*Math.sin(23*u+s))*(1-head)
-        const lip=dancer ? 0 : rim**2*(.036+.015*Math.sin(41*u+2*s))*(1-head)
-        const radius = width*breadth*(.39+.61*mantle)*(1-.38*foot-waist)
-        const y = .09 + width*(.25+.52*c)*(.55+.45*mantle)*(1-.24*head) + rim*(ripple+.038)+lip
-        // Sweep the sides back enough to keep the nose inside a tight turn.
-        const curl = dancer ? .12*rim*Math.sin(22*u+1.6*s)*width : -.22*head*(1+.24*front)*width*s*s
-        pos.push((u-.5)*2.6+curl,y,bend+radius*s*(1+rim*(.14+ripple)))
+        const {breadth,height,fold,waves}=profiles[species]
+        const mantle=T.MathUtils.smoothstep(u,.075,.23)
+        const edge=mantle*(1-T.MathUtils.smoothstep(u,.84,1))
+        const phase=waves*u+1.6*s+.8*Math.sin(6*u+rhythm)+.4*Math.sin(rhythm)
+        const ripple=fold*(Math.sin(phase)+.29*Math.sin(2*phase-3*s))
+        const rim=Math.abs(s)**(dancer ? 3 : 6)*edge
+        // Roll the free lip back underneath itself, then flare out again
+        // into a wide, flat foot. Only the exposed rim carries the folds.
+        const under=T.MathUtils.smoothstep(-c,0,.33)
+        const sole=T.MathUtils.smoothstep(-c,.44,.86)
+        const tuck=edge*under*(.46-.54*sole)
+        const radius=width*breadth*(.45+.55*mantle)*(1-tuck+rim*(.13+.65*ripple))
+        const dome=.3+.62*c-.08*c**3+.11*edge*under*(1-sole)
+        const y=.09+width*(height*dome*(.56+.44*mantle)+rim*(ripple+.063))
+        const curl=dancer ? .12*rim*Math.sin(phase)*width : -.48*head*width**1.6*s*s
+        pos.push((u-.5)*2.6+curl,y,bend+radius*s)
       }
-      uvs.push(u,j/slices)
+      // Keep equal UV space for the curved sections near the mouth.
+      uvs.push(section,j/slices)
       if (i<rings && j<slices) {
         const k=i*(slices+1)+j
         indices.push(k,k+1,k+slices+1,k+1,k+slices+2,k+slices+1)
@@ -154,8 +168,8 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
   const rimPhases=[0,2*Math.PI/3,4*Math.PI/3]
   if (skirt) for (const phase of rimPhases) addPose(phase,'rim')
   const body = new T.Mesh(geometry, new T.MeshStandardMaterial({
-    ...createMantleSkin(variant,species), bumpScale:skirt ? .009 : .0045,
-    roughness:surface ? .76 : leaf ? 1.17 : dancer ? .90 : .97, roughnessMap:mantleRoughness, side:T.DoubleSide,
+    ...createMantleSkin(variant,species), bumpScale:skirt ? .010 : .0045,
+    roughness:surface ? .76 : leaf ? .98 : dancer ? .87 : .86, roughnessMap:mantleRoughness, side:T.DoubleSide,
   }))
   slug.add(body)
   const appendages: T.Group[] = []
@@ -164,12 +178,9 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
   const horns=new Map<T.Group,{side:number,mesh:T.Mesh}>()
   const gills=new Map<T.Group,{angle:number,mesh:T.Mesh}>()
   const feelers=new Map<T.Group,number>()
-  const supports = new Map<T.Group,{triangle:Contact[],points:T.Vector3[],retractable:boolean}>()
+  const supports = new Map<T.Group,{triangle:Contact[],mesh:T.Mesh,retractable:boolean}>()
   function supportAppendage(joint:T.Group, mesh:T.Mesh,retractable=false) {
-    const vertices = mesh.geometry.getAttribute('position')
-    const points = Array.from({length:vertices.count}, (_,i) =>
-      new T.Vector3().fromBufferAttribute(vertices,i).applyQuaternion(mesh.quaternion))
-    supports.set(joint,{triangle:anchors[appendages.indexOf(joint)].triangle,points,retractable})
+    supports.set(joint,{triangle:anchors[appendages.indexOf(joint)].triangle,mesh,retractable})
   }
   const fans = new Map<T.Group, {side: number, mesh: T.Mesh}>()
   // Sample the same triangle in every morph so the roots follow the moving skin.
@@ -196,7 +207,7 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
     return joint
   }
   const horn = leaf ? createLeafRhinophore() : createRhinophore(species)
-  const skin = new T.MeshStandardMaterial({vertexColors:true,roughness:.48,side:T.DoubleSide})
+  const skin = new T.MeshStandardMaterial({vertexColors:true,roughness:.37,side:T.DoubleSide})
   const oral = cerata ? (surface ? createTentacle(.20,.038,0xa9c1cb,0x6886b3)
     : createTentacle(.53,.046,0xc889c7,0xffefd9)) : undefined
   for (const side of [-1,1]) {
@@ -219,19 +230,19 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
   if(cerata){
     const bases=surface?[.59,-.08,-.68]:[.57,.26,-.08,-.42,-.73]
     for(const [i,x] of bases.entries()) for(const side of [-1,1]){
-      const fan=createCerataFan(surface,side,(surface?.87:.67)-i*.08,i)
+      const fan=createCerataFan(surface,side,surface ? .87-i*.14 : .67-i*.08,i)
       const joint=mountOnBody(x/2.6+.5,side*.155,.023)
       const mesh = new T.Mesh(fan,skin)
       joint.add(mesh)
-      if(surface) fans.set(joint,{side,mesh})
-      else supportAppendage(joint,mesh)
+      fans.set(joint,{side,mesh})
+      if(!surface) supportAppendage(joint,mesh)
     }
   }else if(!leaf){
-    const plume = species==='verconis' ? createGillPlume(0x153666,0x508fcc)
-      : dancer ? createGillPlume(0xba4844,0xffd4c4)
-      : createGillPlume(species==='anna' ? 0xeaa129 : 0xe27b2f,0xffe8ba)
-    const gillSkin=new T.MeshStandardMaterial({vertexColors:true,roughness:.55})
-    const plumeCount=dancer?6:7
+    const plume = species==='verconis' ? createGillPlume(0x0b236a,0x4cabff)
+      : dancer ? createGillPlume(0xc32921,0xffe3ce)
+      : species==='anna' ? createGillPlume(0xf4820b,0xffef9e) : createGillPlume(0xe84515,0xffcf71)
+    const gillSkin=new T.MeshStandardMaterial({vertexColors:true,roughness:.40})
+    const plumeCount=dancer ? 6 : species==='anna' ? 9 : 7
     for(let i=0;i<plumeCount;i++){
       const a=(i+.14*Math.sin(2.2*i))*2*Math.PI/plumeCount
       const radius = dancer ? .17 : .089
@@ -240,7 +251,9 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
       const gill=new T.Mesh(plume,gillSkin)
       gill.rotation.order='YXZ'
       gill.rotation.y=-a
-      gill.scale.setScalar(.86+.14*Math.sin(a+1)+.05*Math.cos(3*a))
+      const length=.91+.11*Math.sin(a+1)+.065*Math.cos(3*a+rhythm)
+      const spread=dancer ? 1.25 : species==='anna' ? .83 : 1
+      gill.scale.set(length*spread,length*(dancer ? 1.15 : 1),length*spread)
       joint.add(gill)
       gills.set(joint,{angle:a,mesh:gill})
     }
@@ -252,7 +265,6 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
       supportAppendage(joint,lobe,true)
     }
   }
-  const rhythm=(variant%197)*2.39996
   let movingSupports=false, probe=0
   function poseBody(phase: number, strength = 1, crossflow = 0, grasp = 0, steering = 0, reflex=0,
     motion?:{probe?:number,stroke?:number,tailTurn?:number}) {
@@ -313,20 +325,22 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
       const gill=gills.get(joint)
       if (gill) {
         const {angle,mesh}=gill
-        const timing=breath+.55*Math.cos(angle)
+        const timing=breath+.75*Math.cos(angle)+.28*Math.sin(3*angle+rhythm)
         const pulse=Math.sin(timing)
         mesh.rotation.z=.12*Math.sin(2*angle+.7)+.19*pulse+.46*reflex
+        mesh.rotation.x=.11*Math.sin(timing-.7)*Math.cos(2*angle+rhythm)
         // Tips follow the base with a delay. The outside of a turn trails
         // further back, and the whole plume draws in on a wake response.
         const flex=.39+.29*Math.sin(timing-.85)+.12*steering*Math.sin(angle)
         mesh.morphTargetInfluences![0]=T.MathUtils.lerp(flex,1,reflex)
         joint.scale.setScalar((1-.06*pulse)*(1-.38*reflex))
       }
-      if (cerata && !surface && !rhinophore && !feeler) {
-        joint.rotation.z=gait*.16*Math.sin(breath+3*anchor.x)+.24*reflex
-      }
       const fan = fans.get(joint)
-      if (fan) {
+      if (fan && !surface) {
+        const wave=breath+3*anchor.x+.45*fan.side
+        joint.rotation.z=gait*.16*Math.sin(wave)+.24*reflex
+        fan.mesh.morphTargetInfluences![0]=T.MathUtils.lerp(gait*(.4+.36*Math.sin(wave-.8)),1,reflex)
+      } else if (fan) {
         const {side,mesh} = fan
         const wave = 3*phase + 1.8*anchor.x + side*.28
         // Fold the upstream fan while the opposite fingers open in the current.
@@ -374,6 +388,7 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
   const grounded = geometry.attributes.position
   const groundedNormals = new T.Float32BufferAttribute(normal.array,3).setUsage(T.DynamicDrawUsage)
   geometry.setAttribute('normal', groundedNormals)
+  const supportRotation=new T.Quaternion()
   let launchHeight: number | undefined
   let restingContact: {
     heightAt:(x:number,z:number)=>number, x:number, z:number, heading:number, scale:number,
@@ -422,14 +437,16 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
           +(beating ? beatA*strokeA.getY(i)+beatB*strokeB.getY(i) : 0)
         lift=Math.max(lift,groundAtVertex(i)-y-slopes[ring]*lateralOffset[i])
       }
-      lifts[ring]=lift
+      lifts[ring]=lift+chin[ring]
     }
     // Projecting rhinophores, oral tentacles and cerata can reach a ledge before the foot.
-    for (const [joint,{triangle,points,retractable}] of supports) {
+    for (const [joint,{triangle,mesh,retractable}] of supports) {
       if (retractable) continue
       let support = -Infinity
-      for (const point of points) {
-        offset.copy(point).applyQuaternion(joint.quaternion).add(joint.position)
+      // Test the flexed cerata, including a wake response before the first step.
+      supportRotation.multiplyQuaternions(joint.quaternion,mesh.quaternion)
+      for (let i=0;i<mesh.geometry.attributes.position.count;i++) {
+        mesh.getVertexPosition(i,offset).applyQuaternion(supportRotation).add(joint.position)
         const wx=slug.position.x+scale*(cos*offset.x+sin*offset.z)
         const wz=slug.position.z+scale*(cos*offset.z-sin*offset.x)
         support=Math.max(support,heightAt(wx,wz)/scale-offset.y)
@@ -488,13 +505,18 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
       // Lifting the whole head here would pull the mouth away from its bite.
       const support=supports.get(joint)
       if (!support?.retractable) return
-      const clears=(extension:number)=>support.points.every(point=>{
-        offset.copy(point).applyQuaternion(joint.quaternion).multiplyScalar(extension).add(joint.position)
-        if (offset.x**2+offset.z**2>slug.userData.crawlRadius**2) return false
-        const wx=x+scale*(cos*offset.x+sin*offset.z)
-        const wz=z+scale*(cos*offset.z-sin*offset.x)
-        return slug.position.y+scale*offset.y>=heightAt(wx,wz)
-      })
+      const {mesh}=support
+      supportRotation.multiplyQuaternions(joint.quaternion,mesh.quaternion)
+      function clears(extension:number) {
+        for (let j=0;j<mesh.geometry.attributes.position.count;j++) {
+          mesh.getVertexPosition(j,offset).applyQuaternion(supportRotation).multiplyScalar(extension).add(joint.position)
+          if (offset.x**2+offset.z**2>slug.userData.crawlRadius**2) return false
+          const wx=x+scale*(cos*offset.x+sin*offset.z)
+          const wz=z+scale*(cos*offset.z-sin*offset.x)
+          if (slug.position.y+scale*offset.y<heightAt(wx,wz)) return false
+        }
+        return true
+      }
       let extension=1
       if (!clears(1)) {
         let upper=1

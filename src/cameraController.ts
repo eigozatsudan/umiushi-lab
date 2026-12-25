@@ -69,6 +69,8 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
     return viewZoom.distance(fitDistance(from),controls.minDistance,controls.maxDistance)
   }
   const viewName=document.getElementById('viewname')!
+  const focusButton=document.getElementById('focus')!
+  const focusLabel=focusButton.querySelector('span')!
   const marker=document.getElementById('specimen-marker')!
   const markerBounds=new T.Box2(), screenPoint=new T.Vector2()
   let markerUntil=0
@@ -139,7 +141,9 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
       camera.position.addScaledVector(direction.normalize(),distance)
     } else camera.position.addScaledVector(overview.direction,distance)
     controls.update()
-    viewName.textContent=atWaterline ? '水面ビュー' : 'PERSPECTIVE'
+    viewName.textContent=atWaterline ? '水面ビュー' : ''
+    focusButton.setAttribute('aria-pressed','false')
+    focusLabel.textContent='個体を観察'
   }
   function resize(){
     const {width,height}=canvas.getBoundingClientRect()
@@ -221,10 +225,13 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
     turnTo=undefined
     checkViewIn=.8
     controls.update()
-    viewName.textContent='SPECIMEN '+selected.id
+    viewName.textContent=selected.id+' を追跡中'
+    focusButton.setAttribute('aria-pressed','true')
+    focusLabel.textContent='追跡を終了'
   }
-  document.getElementById('focus')!.onclick=()=>{
-    focus()
+  focusButton.onclick=()=>{
+    if (following) reset()
+    else focus()
     if (compactLayout.matches) viewer.scrollIntoView({block:'nearest'})
   }
 

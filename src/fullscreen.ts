@@ -1,12 +1,15 @@
 export function setupFullscreen(viewport:HTMLElement, canvas:HTMLCanvasElement, button:HTMLButtonElement) {
   const root=document.documentElement
   const placeholder=document.createElement('div')
+  const lastControl=viewport.querySelector<HTMLButtonElement>('#zoomin')!
   placeholder.className='viewport'
   let pending=false
 
   function updateButton() {
     const active=document.fullscreenElement===viewport || root.classList.contains('tank-expanded')
-    button.textContent=active ? '全画面を終了' : '全画面'
+    button.title=active ? '全画面を終了' : '全画面'
+    button.querySelector('span')!.textContent=button.title
+    button.classList.toggle('expanded',active)
     if (active) canvas.focus({preventScroll:true})
   }
 
@@ -23,9 +26,9 @@ export function setupFullscreen(viewport:HTMLElement, canvas:HTMLCanvasElement, 
     if (event.key==='Escape') {
       event.preventDefault()
       setExpanded(false)
-    } else if (event.key==='Tab' && document.activeElement===(event.shiftKey ? canvas : button)) {
+    } else if (event.key==='Tab' && document.activeElement===(event.shiftKey ? canvas : lastControl)) {
       event.preventDefault()
-      const next=event.shiftKey ? button : canvas
+      const next=event.shiftKey ? lastControl : canvas
       next.focus({preventScroll:true})
     }
   })

@@ -49,6 +49,10 @@ export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof c
   const foot=new T.Vector3()
   const selector=document.querySelector<HTMLSelectElement>('#specimen-select')!
   const selectionCaption=document.getElementById('selection-caption')!
+  const previousButton=document.querySelector<HTMLButtonElement>('#previous')!
+  const nextButton=document.querySelector<HTMLButtonElement>('#next')!
+  const positionLabel=document.getElementById('position')!
+  const movementLabel=document.getElementById('movement')!
   const specimenImage=document.querySelector<HTMLImageElement>('#specimen')!
   const start=Math.random()
   const groundCount=residents.filter(({kind})=>kind!=='dragon').length
@@ -98,6 +102,17 @@ export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof c
   let spacing:{saved:Resident[], added:Specimen[], advance:(seconds:number)=>boolean, finish:()=>void}|undefined
   const sameRoster=(a:Resident[],b:Resident[])=>a.length===b.length && a.every(({number,kind},i)=>b[i].number===number && b[i].kind===kind)
 
+  function updatePosition() {
+    previousButton.disabled=nextButton.disabled=specimens.length<2
+    positionLabel.textContent=(selector.selectedIndex+1)+' / '+specimens.length
+  }
+  function stepSelection(step:number) {
+    if (specimens.length<2) return
+    select(specimens[(selector.selectedIndex+step+specimens.length)%specimens.length])
+  }
+  previousButton.onclick=()=>stepSelection(-1)
+  nextButton.onclick=()=>stepSelection(1)
+
   function updateRoster() {
     feeding.updateRoster(!!spacing)
     surfaceSwimmers.splice(0,surfaceSwimmers.length,...specimens.filter(specimen=>specimen.drift).map(specimen=>specimen.slug))
@@ -139,6 +154,8 @@ export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof c
     plate.hidden=swatch.hidden=!selected
     wakeStatus.textContent=''
     if (!selected) {
+      updatePosition()
+      movementLabel.textContent='—'
       selectionCaption.textContent='個体なし'
       specimenImage.removeAttribute('src')
       document.querySelector('.spec h2')!.textContent='ウミウシはいません'
@@ -148,6 +165,8 @@ export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof c
       return
     }
     selector.value=selected.id
+    updatePosition()
+    movementLabel.textContent=selected.drift ? '水面を漂う' : selected.info.swims ? '這う・泳ぐ' : '砂底や岩を這う'
     selectionCaption.replaceChildren(selected.id+'　')
     selected.info.name.split('・').forEach((part,i)=>{
       if (i) selectionCaption.append('・',document.createElement('wbr'))
@@ -170,8 +189,10 @@ export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof c
     specimens.splice(0,specimens.length,...next)
     updateRoster()
     rosterChanged()
-    if (selected && specimens.includes(selected)) selector.value=selected.id
-    else select(specimens[0])
+    if (selected && specimens.includes(selected)) {
+      selector.value=selected.id
+      updatePosition()
+    } else select(specimens[0])
   }
   function reconcile(saved:Resident[],returningCrawler?:Crawl) {
     for (const specimen of specimens) {

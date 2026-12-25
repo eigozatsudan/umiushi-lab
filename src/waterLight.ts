@@ -55,7 +55,10 @@ export function addSkinReflections(material:T.MeshStandardMaterial, moonlight:T.
            float sheen = pow(alignment,mix(15.0,100.0,film))*(.06+.11*film);
            outgoingLight += (1.0-moonReflection)*directionalLights[0].color*sheen*saturate(dot(normal,windowDir));
          #else
-           outgoingLight += tissue*backlight*(.03+.10*grazing);
+           // The fine gill vanes and cerata catch light on both surfaces.
+           // Soften their shaded edges without washing out the darker cores.
+           outgoingLight += tissue*backlight*(.075+.21*grazing);
+           outgoingLight += tissue*grazing*grazing*.09;
          #endif
        #endif
        #include <opaque_fragment>`)
@@ -123,7 +126,7 @@ export function createBedCaustics(surfaces:T.Mesh<T.BufferGeometry,T.MeshStandar
               float crest = smoothstep(.78,.94,texture2D(causticMap,uv+causticDrift+.014*swell).r);
               float focus = crest*(.89+.26*swell.x+.14*swell.y);
               float gain = causticStrength*windowSide*${bed ? '.87' : '.35'};
-              reflectedLight.directDiffuse *= 1.0+gain*(focus*vec3(.95,1.12,1.16)-.21);
+              reflectedLight.directDiffuse *= 1.0+gain*(focus*vec3(1.13,1.32,1.35)-.28);
             }`).replace('#include <opaque_fragment>',`
             if (underWater) {
               ${bed && shade ? 'outgoingLight *= 1.0-.72*texture2D(footShade,waterPosition.xz/vec2(9.,5.5)+.5).r;' : ''}
@@ -152,7 +155,7 @@ export function createWaterLight(mobile: boolean) {
     const a = Math.sin(5*u+1.6*Math.sin(3*v)+.7*Math.cos(u-v))
     const b = Math.cos(4*v+1.4*Math.cos(2*u)+.9*Math.sin(u+v))
     const crest = Math.exp(-7*(a+b)**2)
-    const value = Math.round(191+42*crest+10*a*b)
+    const value = Math.round(184+46*crest+18*a*b+10*Math.cos(u+v+.6*a))
     const i = 4*(y*size+x)
     pixels[i] = pixels[i+1] = pixels[i+2] = value
     pixels[i+3] = 255

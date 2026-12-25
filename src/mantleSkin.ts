@@ -5,14 +5,17 @@ import type {Species} from './species.ts'
 const width = 512, height = 256
 const smooth = T.MathUtils.smoothstep
 
+function seededRandom(seed:number) {
+  return ()=>{
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0
+    return seed/4294967296
+  }
+}
+
 // Tile the grain around the body so the dorsal UV seam catches the same light.
 function grainTexture() {
   const data = new Uint8Array(width*height)
-  let seed = 1097
-  function random() {
-    seed = (Math.imul(seed,1664525)+1013904223) >>> 0
-    return seed/4294967296
-  }
+  const random=seededRandom(1097)
   function layer(step: number, weight: number) {
     const cols = width/step, rows = height/step
     const grid = Float32Array.from({length:cols*rows},random)
@@ -49,11 +52,7 @@ export const skinGrain = grainTexture()
 // Wrap the vertical coordinate so clusters can cross the dorsal seam.
 function granules(variant:number) {
   const field=new Float32Array(width*height)
-  let seed=1741+Math.imul(variant,2654435761)
-  function random() {
-    seed=(Math.imul(seed,1664525)+1013904223)>>>0
-    return seed/4294967296
-  }
+  const random=seededRandom(1741+Math.imul(variant,2654435761))
   for (let group=0;group<165;group++) {
     const u=.16+.76*random(), v=(random()-.5)*.405
     const size=1.7+2.3*random()
@@ -68,6 +67,41 @@ function granules(variant:number) {
         const j=((y+height)%height)*width+x
         field[j]=Math.max(field[j],(1-r2)**2)
       }
+    }
+  }
+  return field
+}
+
+// Lay out the two flanks independently. Record distance to the nearest
+// patch so that dark borders and pale centres follow the same contour.
+function flankSpots(variant:number,blue:boolean) {
+  const random=seededRandom(941+Math.imul(variant,2654435761))
+  const field=new Float32Array(width*height).fill(2)
+  function dab(u:number,v:number,rx:number,ry:number) {
+    const cx=u*width, cy=v*height
+    const tilt=random()-.5
+    for (let y=Math.floor(cy-2*ry);y<=cy+2*ry;y++) {
+      const dy=(y-cy)/ry
+      const center=cx+tilt*dy*rx
+      for (let x=Math.max(0,Math.floor(center-2*rx));x<Math.min(width,center+2*rx);x++) {
+        const index=((y+height)%height)*width+x
+        const dx=(x-center)/rx
+        field[index]=Math.min(field[index],Math.sqrt(dx*dx+dy*dy))
+      }
+    }
+  }
+  for (const side of [-1,1]) {
+    const count=(blue ? 5 : 4)+Math.floor(3*random())
+    for (let i=0;i<count;i++) {
+      const u=.17+.66*(i+.23+.54*random())/count
+      const v=side*((blue ? .075 : .103)+.062*random())
+      const size=(blue ? 14 : 22)*(.62+.64*random())
+      dab(u,v,size,size*(.36+.22*random()))
+      if (random()<.55) dab(u+.021,v+side*.01,.7*size,.32*size)
+    }
+    for (let i=0;i<14;i++) {
+      const size=3+5*random()
+      dab(.18+.69*random(),side*((blue ? .145 : .04)+.048*random()),size,.56*size)
     }
   }
   return field
@@ -92,10 +126,10 @@ export const mantleRoughness=roughnessStrip()
 
 // Ground, light pigment, dark marking, accent and underside for each species.
 const palettes = {
-  blue: [0x093e91,0x3389d6,0x0d2445,0xffd34a,0x387db1],
-  dancer: [0xac2738,0xf18159,0x982d32,0xffe9d6,0xe6a994],
-  anna: [0x3987b9,0x8dcbea,0x131e32,0xffab28,0xdae9ef],
-  verconis: [0xc2a52e,0xf4d850,0x16356f,0x2161bd,0xd5bf52],
+  blue: [0x05247a,0x127ae2,0x061d4a,0xffd52e,0x348ecc],
+  dancer: [0xab1027,0xf75032,0x852538,0xffe9d6,0xe6a994],
+  anna: [0x267dc0,0x8bd5f6,0x091121,0xff9516,0xdae9ef],
+  verconis: [0xd99411,0xffe74c,0x102863,0x0956c4,0xe6c753],
   dragon: [0xb5c6d0,0xe1e4db,0x183583,0x3699d1,0x466eb6],
   exoptata: [0xaf69aa,0xe8b2cf,0xa25799,0xf5dbea,0xe6b5d0],
 }
@@ -115,6 +149,7 @@ export function createMantleTexture(variant=0,species:Species='blue',relief=mant
     const shift = (variant%997)*2.39996
     const azure=new T.Color(0x58c7f0)
     const honey=new T.Color(0xe7891d)
+    const spots=species==='blue' || species==='verconis' ? flankSpots(variant,species==='blue') : undefined
     for (let y=0; y<height; y++) {
       const v = (y+.5)/height, side = v>.5 ? v-1 : v
       const across = Math.abs(side), top = Math.cos(2*Math.PI*v)
@@ -128,45 +163,39 @@ export function createMantleTexture(variant=0,species:Species='blue',relief=mant
         color.lerp(foot,smooth(-top,0,.85))
         if (species === 'blue' || species === 'anna') {
           // The coloured rim closes around the mantle, leaving a blue tail behind it.
-          const cap = Math.min((u-.115)*1.65,(.994-u)*1.55)
-          const edge = Math.min(.25-across+drift,cap)
+          const cap = Math.min(u-.115,1-u)
+          // Follow the arc over the tail and keep the band the same physical
+          // width as the circumference of the head shrinks towards the mouth.
+          const flank=.224-Math.hypot(across,1.4*Math.max(0,.275-u))+drift
+          const nose=((top-.16)/(2*Math.PI)+drift)*Math.min(1,(1-u)*12)
+          const edge=T.MathUtils.lerp(flank,nose,smooth(u,.83,.924))
           const dorsal = smooth(top,-.04,.32)
           if (species === 'blue') {
             const stripe = Math.abs(side-drift-.009*Math.sin(11*u+shift))
-            const length = smooth(u,.25,.31)*(1-smooth(u,.79,.86))
-            const stripeWidth=.014+.004*Math.sin(27*u+shift)
-            const lane = across-.104-.031*Math.sin(17*u+shift+side*6)+.014*(fleck-.5)
-            const spot = Math.hypot(lane/(.032+.008*cloud),Math.sin(25*u+.62*Math.sin(16*u)+side*9+shift)/.55)
-            const flecks=Math.hypot((across-.177+.022*cloud)/.013,Math.sin(41*u+side*17+shift)/.34)
-            const mask=smooth(cap,.07,.17)
-            const marking=Math.max(length*(1-smooth(stripe,stripeWidth-.005,stripeWidth+.004)),
-              mask*(1-smooth(Math.min(spot,flecks),.73,1.07)))
-            color.lerp(azure,.46*smooth(across,.12,.22)*dorsal)
-            color.lerp(dark,.74*mask*(1-smooth(spot,.91,1.48)))
-            color.lerp(azure,.55*mask*(1-smooth(Math.abs(spot-1.43),.035,.21)))
+            const length = smooth(u,.24,.33)*(1-smooth(u,.77,.89))
+            const stripeWidth=(.015+.004*Math.sin(27*u+shift)+.003*cloud)*length
+            const spot=spots![index]+.30*(fleck-.5)+.08*cloud
+            const marking=Math.max(smooth(length,0,.18)*(1-smooth(stripe,stripeWidth-.003,stripeWidth+.004)),
+              1-smooth(spot,.74,1.02))
+            color.lerp(azure,.26*smooth(across,.10,.22)*dorsal)
+            color.lerp(dark,.65*(1-smooth(spot,.89,1.34)))
+            color.lerp(azure,.33*(1-smooth(Math.abs(spot-1.31),.015,.18)))
             color.lerp(honey,marking).lerp(accent,smooth(marking,.48,1))
-            color.lerp(ivory,.37*mask*(1-smooth(spot,.12,.65)))
-            const ink = Math.hypot((u-.83+.045*(variant%3))/.017,(side+.123)/.023)
-            color.lerp(dark,1-smooth(ink,.6,1.2))
+            color.lerp(ivory,.28*(1-smooth(spot,.12,.65)))
           } else {
-            const stripe = Math.min(.15-across+drift,Math.min(u-.25,.88-u)*1.6)
-            color.lerp(dark,(1-smooth(Math.abs(stripe),.009,.017))*dorsal)
-            color.lerp(dark,.70*smooth(fleck,.60,.80)*smooth(stripe,.012,.03)*dorsal)
-            color.lerp(ivory,.76*(1-smooth(edge,.032,.077))*smooth(edge,0,.02)*dorsal)
+            const end=Math.max(0,.375-u,u-.759)
+            const stripe=.15-Math.hypot(across,end*1.02)+drift+.007*cloud
+            color.lerp(ivory,.90*(1-smooth(stripe,-.014,.01))*dorsal)
+            color.lerp(dark,(1-smooth(Math.abs(stripe),.010,.019))*dorsal)
+            color.lerp(dark,.95*smooth(fleck,.61,.75)*smooth(stripe,.012,.03)*dorsal)
           }
           color.lerp(dark,.38*(1-smooth(Math.abs(edge-.029),.001,.012))*dorsal)
-          color.lerp(accent,1-smooth(Math.abs(edge),.011,.026))
+          color.lerp(accent,1-smooth(Math.abs(edge),.015,.030))
           color.lerp(ivory,.54*(1-smooth(Math.abs(edge+.012),.002,.008)))
-          // Pigment collects around the two rhinophore sheaths and gill pocket.
-          const sheath=Math.hypot((u-.85)*1.35,across-.105)
-          const pocket=Math.hypot((u-.292)*1.15,side)
-          const collar=Math.min(sheath,pocket*.62)
-          color.lerp(dark,.66*(1-smooth(collar,.018,.046)))
-          color.lerp(light,.64*(1-smooth(Math.abs(collar-.028),0,.006)))
           // Irregular pale beads just inside the rim, with a darker hollow
           // below each one. Vary both rows independently between individuals.
           const arc=88*u+shift+7*side+1.4*cloud
-          const centre=.036+.012*Math.sin(29*u+shift+9*side)
+          const centre=.041+.009*Math.sin(29*u+shift+9*side)
           const size=.009+.003*Math.sin(63*u+13*side+shift)
           const bead=Math.hypot((edge-centre)/size,Math.sin(arc)/(.43+10*size))
           const row=smooth(cap,.05,.11)*smooth(Math.cos(39*u+side*24+shift),-.97,-.42)
@@ -175,7 +204,7 @@ export function createMantleTexture(variant=0,species:Species='blue',relief=mant
         } else if (species === 'dancer') {
           const mottling = fleck+.17*cloud
           color.lerp(ivory,.68*smooth(mottling,.59,.83))
-          const islands=Math.abs(.52*Math.sin(51*u+shift+11*side)+.48*Math.cos(75*side+cloud)+.4*(fleck-.5))
+          const islands=Math.abs(.52*Math.sin(51*u+shift+11*side+2*cloud)+.48*Math.cos(75*side+cloud)+.54*(fleck-.5))
           const pigment=smooth(islands,.61,.8)*smooth(top,-.15,.55)
           color.lerp(ivory,.66*pigment).lerp(ground,.68*pigment*smooth(islands,.8,.97))
           const lace=Math.abs(margin-.047-.009*Math.sin(79*u+6*cloud))
@@ -183,15 +212,10 @@ export function createMantleTexture(variant=0,species:Species='blue',relief=mant
           color.lerp(dark,.68*(1-smooth(Math.abs(margin-.029),.003,.011)))
           color.lerp(accent,1-smooth(margin,.009,.027))
         } else if (species === 'verconis') {
-          const track = across-.14-.033*Math.sin(15*u+side*8+shift)+.014*(fleck-.5)
-          const patch = Math.hypot(track/(.035+.01*cloud),Math.sin(18*u+side*9+shift)/.84)
+          const patch=spots![index]+.38*(fleck-.5)+.10*cloud
           color.lerp(dark,1-smooth(patch,.80,1.12))
           color.lerp(accent,1-smooth(patch,.64,.90))
           color.lerp(azure,.52*(1-smooth(patch,.22,.68)))
-          const satellite=Math.hypot((track+.063+.012*cloud)/.014,Math.sin(32*u+shift+14*side)/.41)
-          const mask=smooth(u,.12,.29)*(1-smooth(u,.8,.95))
-          color.lerp(dark,mask*(1-smooth(satellite,.67,1.14)))
-          color.lerp(azure,.72*mask*(1-smooth(satellite,.23,.66)))
         } else if (species === 'dragon') {
           // This animal floats inverted. The ventral stripes face the surface.
           const stripe = Math.abs(across-.385-drift)
@@ -215,6 +239,15 @@ export function createMantleTexture(variant=0,species:Species='blue',relief=mant
           color.lerp(ivory,.86*(1-smooth(pearls,.38,1)))
         }
         if (relief) {
+          // Soft occlusion inside the gill pocket, around the paired sheaths
+          // and in the crease that separates the mantle from the foot.
+          const sheath=Math.hypot((u-.85)*1.28,across-.105)
+          const pocket=Math.hypot((u-(species==='verconis' ? .423 : .292))*.85,side)
+          const collar=Math.min(sheath,pocket*(species==='dancer' ? .54 : .78))
+          color.multiplyScalar(.26+.74*smooth(collar,.016,.061))
+          color.lerp(light,.37*(1-smooth(Math.abs(collar-.04),0,.006)))
+          const shadow=1-smooth(Math.abs(across-.306),.008,.05)
+          color.multiplyScalar(1-.56*shadow*smooth(Math.min(u-.075,1-u),0,.13))
           const speck=relief[index]
           if (speck>0) {
             const glint=species==='blue' || species==='anna' ? azure : ivory

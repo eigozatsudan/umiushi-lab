@@ -45,7 +45,6 @@ try {
   await page.evaluate(async ()=>{
     const {setupObservationJournal}=await import('/src/observationJournal.ts')
     const canvas=document.querySelector('#tank')
-    document.querySelector('.view-tools').inert=false
     let shot=0
     setupObservationJournal(canvas,()=>({view:'specimen',specimen:'撮影した個体'+(++shot),time:300+shot,lighting:'夜'}))
     const button=document.querySelector('#capture')

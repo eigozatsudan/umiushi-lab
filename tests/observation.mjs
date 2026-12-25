@@ -78,6 +78,20 @@ function observationDirection(target,fit,preferred,samples,blocked=prepareSightL
   while (!search.advance()) { /* simulate successive render frames */ }
   return search.direction
 }
+// A gap in the leaves exposes just the centre. Pick the clear flank before
+// the first full sweep of this many samples could possibly finish.
+{
+  const target=new Vector3(), preferred=new Vector3(0,1,1).normalize()
+  const samples=Array.from({length:300},(_,i)=>new Vector3(i%2 ? 1 : -1,0,0))
+  let rays=0
+  const search=startObservationSearch(target,2,preferred,samples,(eye,sample)=>{
+    rays++
+    return eye.z>0 && sample.x!==0
+  })
+  while (rays<8) assert(!search.advance())
+  assert(search.direction.z<0,'The initial view still points through the leaves')
+  assert(preferred.z>0,'Searching must not rotate the caller’s direction')
+}
 const model=createSeaSlug()
 createCrawl(model.slug,aquarium,.564,10,false,.45).advance(0)
 model.poseBody(0,.08)

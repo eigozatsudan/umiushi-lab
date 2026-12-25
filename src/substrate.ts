@@ -186,10 +186,37 @@ function stoneShape(seed: number, pebble: boolean) {
   return geo
 }
 
+// Small washed stones gather at the feet of outcrops and around holdfasts.
+// Build them into the existing gravel mesh so picking and foot contact agree.
+function shingle(sites:T.Vector3[]) {
+  const stone=new T.SphereGeometry(1,7,4)
+  const palette=[0x597071,0x978377,0xc59977,0xe8d3ac,0x85816e,0x46515a]
+    .map(hex=>new T.Color(hex))
+  const tint=new T.Color()
+  return sites.map(({x,y,z},seed)=>{
+    const geo=stone.clone()
+    const pos=geo.getAttribute('position')
+    const colors:number[]=[]
+    const radius=.022+.078*hash(seed,86)**2
+    const pigment=palette[Math.floor(hash(seed,41)*palette.length)]
+    for (let i=0;i<pos.count;i++) {
+      const u=pos.getX(i),v=pos.getY(i),w=pos.getZ(i)
+      const grain=mineralNoise(u+seed,v,w,2)
+      const r=radius*(.78+.42*grain)
+      pos.setXYZ(i,r*(1.25*u+.18*v),r*(.55*v-.13*u),r*w)
+      tint.copy(pigment).multiplyScalar((.45+.57*smooth(v,-.4,.65))*(.75+.48*grain))
+      colors.push(tint.r,tint.g,tint.b)
+    }
+    geo.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+    return geo.rotateY(6.28*hash(seed,43)).translate(x,y-.11*radius,z)
+  })
+}
+
 function sandBed(rocks:T.Mesh[]) {
-  const geo = new T.BoxGeometry(9,.32,5.5,80,1,50)
+  const geo = new T.BoxGeometry(9,.32,5.5,80,8,50)
   const pos = geo.getAttribute('position'), normals = geo.getAttribute('normal'), uv = geo.getAttribute('uv')
   const colors:number[] = []
+  const sites:T.Vector3[]=[]
   const beds = rocks.map(({position,scale,rotation}) => ({
     x:position.x,z:position.z,w:scale.x,d:scale.z,cos:Math.cos(rotation.y),sin:Math.sin(rotation.y),
   }))
@@ -199,7 +226,7 @@ function sandBed(rocks:T.Mesh[]) {
     const wave = Math.sin(phase)
     const patch = noise((x+5)/9,(z+3)/6,5)
     let rise = .036+.022*wave+.028*(patch-.5)
-    let contact = 0
+    let contact = 0, buried=false
     for (const [rootX,rootZ] of seaweedBeds) {
       const dx=(x-rootX+.06)/.36, dz=(z-rootZ)/.24
       const mound=Math.exp(-dx*dx-dz*dz)
@@ -213,6 +240,7 @@ function sandBed(rocks:T.Mesh[]) {
       const dx=x-bed.x, dz=z-bed.z
       const distance = Math.hypot((dx*bed.cos-dz*bed.sin)/bed.w,(dx*bed.sin+dz*bed.cos)/bed.d)
       contact = Math.max(contact,1-smooth(distance,.84,1.24))
+      if (distance<.78) buried=true
       if (bed.w>.4) {
         const lee=smooth(x-bed.x,-1,.7)
         rise+=(.012+.037*lee)*Math.exp(-((distance-1.04)**2)*17)*(.4+.9*patch)
@@ -221,17 +249,28 @@ function sandBed(rocks:T.Mesh[]) {
         rise+=.12*bed.w*(1-smooth(distance,.66,1.75))*(.6+.4*Math.sin(9*x+6*z))
       }
     }
-    if (y>0) pos.setY(i,y+rise)
+    const wall=Math.min(4.5-Math.abs(x),2.75-Math.abs(z))
+    if (y>.15) pos.setY(i,y+rise)
+    if (normals.getY(i)>.5 && wall>.17 && !buried) {
+      const pocket=smooth(contact,.015,.73)*(.13+.55*noise(x/9,z/6,16))
+      if (hash(i,203)<pocket) {
+        sites.push(new T.Vector3(x+.078*(hash(i,7)-.5),rise,z+.078*(hash(i,47)-.5)))
+      }
+    }
     const ripple = Math.sin(phase*2+.55*Math.sin(x*3+z*2)+patch*2)
     const ridge = (.065*wave+.115*ripple-.048*ripple*ripple)*(.35+.92*patch)
-    const value = (y<0 ? .54 : 1)-.52*contact+.15*(patch-.5)+(edge ? 0 : ridge*(1-contact))
+    // The exposed sand section shows fine layers of darker, compacted sediment.
+    const layer = Math.sin(56*y+3*patch+.8*wave)
+    const section = .44+.30*smooth(y,-.16,.15)+.105*layer+.17*(patch-.5)
+    const shade = (1-.63*contact+.15*(patch-.5)+ridge*(1-contact))*(.59+.41*smooth(wall,0,.33))
+    const value = edge ? section : shade
     colors.push(value*(.91+.13*patch),value*(.94+.06*patch),value*(.98-.18*patch))
   }
   geo.setAttribute('color',new T.Float32BufferAttribute(colors,3))
   geo.computeVertexNormals()
   const floor = new T.Mesh(geo,reliefMaterial(false))
   floor.position.y = -.16
-  return floor
+  return {floor,sites}
 }
 
 // Sample the same height field used by crawling feet. Bake the horizon
@@ -250,12 +289,12 @@ export function shadeSand(floor:T.Mesh<T.BoxGeometry,T.MeshStandardMaterial>,hei
     let shadow=0
     for (const [dx,dz] of directions) {
       let slope=0
-      for (const radius of [2,5,12]) {
+      for (const radius of [1,2,5,12,19]) {
         const x=Math.round(col+radius*dx), z=Math.round(row+radius*dz)
         if (x<0 || x>=cols || z<0 || z>=rows) continue
         slope=Math.max(slope,(heights[z*cols+x]-heights[k])*density/radius)
       }
-      shadow+=smooth(slope,.15,1.25)
+      shadow+=smooth(slope,.10,.94)
     }
     shade[k]=255*(1-Math.min(.95,shadow*.24))
   }
@@ -268,6 +307,16 @@ export function shadeSand(floor:T.Mesh<T.BoxGeometry,T.MeshStandardMaterial>,hei
   floor.geometry.setAttribute('uv1',uv)
   map.channel=1
   floor.material.aoMap=map
+  // The small stones are below the shadow map's resolution. Use the same
+  // horizon to soften the direct light in the crevices between them.
+  const prior=floor.material.onBeforeCompile
+  floor.material.onBeforeCompile=function(shader,renderer) {
+    prior.call(this,shader,renderer)
+    shader.fragmentShader=shader.fragmentShader.replace('#include <aomap_fragment>',`
+      #include <aomap_fragment>
+      reflectedLight.directDiffuse *= mix(.30,1.,ambientOcclusion);
+    `)
+  }
 }
 
 // Fluted valves half buried in the sand. Their ridges catch light at low
@@ -325,7 +374,7 @@ export function createSubstrate(random: () => number) {
       const x=pos.getX(i), z=pos.getZ(i), y=mesh.position.y+mesh.scale.y*pos.getY(i)
       const pocket=mineralNoise(x,y,z,4)
       const coating=(1-smooth(y,.045,.078+.12*pocket))*(.34+.34*pocket)
-      pigment.fromBufferAttribute(colors,i).lerp(sediment,coating).multiplyScalar(.45+.55*smooth(y,.025,.21))
+      pigment.fromBufferAttribute(colors,i).lerp(sediment,coating).multiplyScalar(.21+.79*smooth(y,.025,.26))
       colors.setXYZ(i,pigment.r,pigment.g,pigment.b)
     }
   }
@@ -345,12 +394,12 @@ export function createSubstrate(random: () => number) {
     pebble.position.set(x,.049,z)
     pebble.scale.set(r*1.35,r*.57,r)
   })
-  const floor = sandBed(rocks)
+  const {floor,sites} = sandBed(rocks)
   // Use the same baked gravel triangles for rendering, food, picking and contact.
   const stones=rocks.slice(3).map(mesh=>{
     mesh.updateMatrix()
     return mesh.geometry.clone().applyMatrix4(mesh.matrix)
   })
-  const gravelBed=new T.Mesh(mergeGeometries([...stones,...shellFragments(floor)]),gravel)
+  const gravelBed=new T.Mesh(mergeGeometries([...stones,...shingle(sites),...shellFragments(floor)]),gravel)
   return {floor,surfaces:[floor,centerRock,leftRock,rightRock,gravelBed],centerRock,leftRock,rightRock}
 }
