@@ -46,7 +46,11 @@ function indexMesh(mesh:T.Mesh) {
   let index=geometry.index
   const triangles=()=>index?.array ?? Uint32Array.from({length:position.count},(_,i)=>i)
   let indices=triangles()
-  const points=Array.from({length:position.count},()=>new T.Vector3())
+  // Stationary scenery can be read in place. Store posed vertices as packed
+  // coordinates, retaining the precision of Three.js's CPU ray tests.
+  const posed=mesh.morphTargetInfluences?.length ? new T.BufferAttribute(new Float64Array(position.count*3),3) : null
+  const points=posed ?? position
+  const a=new T.Vector3(), b=new T.Vector3(), c=new T.Vector3()
   type Node = {box:T.Box3, start:number, end:number, children?:[Node,Node]}
   function partition(start:number,end:number):Node {
     const node:Node={box:new T.Box3(),start,end}
@@ -65,17 +69,20 @@ function indexMesh(mesh:T.Mesh) {
       node.box.copy(left.box).union(right.box)
     } else {
       node.box.makeEmpty()
-      for (let i=node.start;i<node.end;i++) node.box.expandByPoint(points[indices[i]])
+      for (let i=node.start;i<node.end;i++) node.box.expandByPoint(a.fromBufferAttribute(points,indices[i]))
     }
   }
   function update() {
-    // Seaweed switches the triangle index while retaining the same vertices.
+    // Plants and appendages switch index buffers without replacing vertices.
     if (index!==geometry.index) {
       index=geometry.index
       indices=triangles()
       if (root.end!==indices.length) root=partition(0,indices.length)
     }
-    for (let i=0;i<points.length;i++) mesh.getVertexPosition(i,points[i])
+    if (posed) for (let i=0;i<posed.count;i++) {
+      mesh.getVertexPosition(i,a)
+      posed.setXYZ(i,a.x,a.y,a.z)
+    }
     refit(root)
   }
   update()
@@ -86,7 +93,9 @@ function indexMesh(mesh:T.Mesh) {
     if (node.children) return intersects(node.children[0],ray,segment,farSquared) ||
       intersects(node.children[1],ray,segment,farSquared)
     for (let i=node.start;i<node.end;i+=3) {
-      const a=points[indices[i]], b=points[indices[i+1]], c=points[indices[i+2]]
+      a.fromBufferAttribute(points,indices[i])
+      b.fromBufferAttribute(points,indices[i+1])
+      c.fromBufferAttribute(points,indices[i+2])
       if (ray.intersectTriangle(a,b,c,false,hit) && ray.origin.distanceToSquared(hit)<farSquared) return true
     }
     return false
@@ -96,20 +105,32 @@ function indexMesh(mesh:T.Mesh) {
 }
 
 export function createSightLines(scenery:T.Object3D[], residents:T.Group[]) {
-  const staticTrees=new WeakMap<T.BufferGeometry,ReturnType<typeof indexMesh>>()
+  type Tree=ReturnType<typeof indexMesh>
+  type Blocker={mesh:T.Mesh,tree?:Tree,sphere:T.Sphere,inverse:T.Matrix4,weights:number[],version:number}
+  const staticTrees=new WeakMap<T.BufferGeometry,Tree>()
   function indexRoot(root:T.Object3D) {
-    const meshes:T.Mesh[]=[]
-    root.traverse(part=>{if (part instanceof T.Mesh) meshes.push(part)})
-    return meshes.map(mesh=>{
-      const weights=mesh.morphTargetInfluences ?? []
-      const tree=staticTrees.get(mesh.geometry) ?? indexMesh(mesh)
-      if (!weights.length) staticTrees.set(mesh.geometry,tree)
-      return {mesh,tree,sphere:new T.Sphere(),inverse:new T.Matrix4(),
-        weights:weights.slice(),version:(mesh.geometry.getAttribute('position') as T.BufferAttribute).version}
+    const entries:Blocker[]=[]
+    root.traverse(mesh=>{
+      if (mesh instanceof T.Mesh) entries.push({mesh,sphere:new T.Sphere(),inverse:new T.Matrix4(),weights:[],version:-1})
     })
+    return entries
+  }
+  function prepare(entry:Blocker) {
+    const {mesh,tree}=entry
+    const weights=mesh.morphTargetInfluences
+    const version=(mesh.geometry.getAttribute('position') as T.BufferAttribute).version
+    if (!tree) {
+      entry.tree=staticTrees.get(mesh.geometry) ?? indexMesh(mesh)
+      if (!weights?.length) staticTrees.set(mesh.geometry,entry.tree)
+    } else if (tree.index!==mesh.geometry.index || version!==entry.version ||
+      weights?.some((weight,i)=>weight!==entry.weights[i])) {
+      tree.update()
+    } else return
+    entry.version=version
+    if (weights) for (let i=0;i<weights.length;i++) entry.weights[i]=weights[i]
   }
   const sceneryEntries=scenery.flatMap(indexRoot)
-  const residentEntries=new WeakMap<T.Group,ReturnType<typeof indexRoot>>()
+  const residentEntries=new WeakMap<T.Group,Blocker[]>()
   // Broad-phase bounds and transforms are shared by all rays in one search.
   return (selected?:T.Group)=>{
     const blockers=sceneryEntries.filter(({mesh})=>isVisible(mesh))
@@ -138,18 +159,12 @@ export function createSightLines(scenery:T.Object3D[], residents:T.Group[]) {
       stop.copy(sample).addScaledVector(worldRay.direction,-.005)
       worldSegment.set(eye,eye).expandByPoint(stop)
       for (const entry of blockers) {
-        const {mesh,sphere,inverse,tree}=entry
+        const {mesh,sphere,inverse}=entry
         if (!worldSegment.intersectsSphere(sphere) || !worldRay.intersectsSphere(sphere)) continue
+        // Build the tree only if a ray actually reaches this object's bounds.
         // A search can span multiple frames and a change of detail level.
-        const reindexed=tree.index!==mesh.geometry.index
-        if (reindexed || !prepared.has(mesh)) {
-          const weights=mesh.morphTargetInfluences ?? []
-          const version=(mesh.geometry.getAttribute('position') as T.BufferAttribute).version
-          if (reindexed || version!==entry.version || weights.some((weight,i)=>weight!==entry.weights[i])) {
-            tree.update()
-            entry.version=version
-            entry.weights=weights.slice()
-          }
+        if (!prepared.has(mesh) || entry.tree?.index!==mesh.geometry.index) {
+          prepare(entry)
           prepared.add(mesh)
         }
         localRay.origin.copy(eye).applyMatrix4(inverse)
@@ -158,7 +173,7 @@ export function createSightLines(scenery:T.Object3D[], residents:T.Group[]) {
         localRay.direction.sub(localRay.origin)
         const farSquared=localRay.direction.lengthSq()
         localRay.direction.normalize()
-        if (tree.blocks(localRay,segment,farSquared)) return true
+        if (entry.tree!.blocks(localRay,segment,farSquared)) return true
       }
       return false
     }

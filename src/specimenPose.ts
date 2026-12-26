@@ -31,8 +31,6 @@ export function createPoseUpdater(aquarium:ReturnType<typeof createAquarium>,
         const effort=specimen.crawl.advance(seconds,specimen.crawl.progress,()=>false,leaders.size)
         const distance=Math.hypot(specimen.slug.position.x-previousX,specimen.slug.position.z-previousZ)
         activity=Math.max(effort,seconds>0 ? Math.min(1,distance/(seconds*crawlSpeed)) : 0)
-        swim=specimen.crawl.swim
-        stroke=specimen.crawl.stroke
       } else {
         const leader=leaders.get(specimen.crawl)
         const meal=sponge?.meal
@@ -43,9 +41,9 @@ export function createPoseUpdater(aquarium:ReturnType<typeof createAquarium>,
           activity=grazing.advance(seconds,specimen.slug.position,specimen.slug.rotation.y,activity)
           if (grazing.stage==='finished' || (grazing.waiting && !wasWaiting)) specimen.crawl.resumeCrawl(activity)
         }
-        swim=specimen.crawl.swim
-        stroke=specimen.crawl.stroke
       }
+      swim=specimen.crawl.swim
+      stroke=specimen.crawl.stroke
     }
     const patrol=!spacing && !grazing ? specimen.crawl : undefined
     const probe=patrol?.probe ?? 0

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {Box3,Vector3} from 'three'
+import {Box3,PerspectiveCamera,Vector3} from 'three'
 import {createSeaSlug} from '../src/seaSlug.ts'
 import {createSlugBody} from '../src/slugBody.ts'
 
@@ -49,6 +49,36 @@ function silhouette(kind) {
 // stand in for a difference in mantle shape.
 const blue=silhouette('blue'), anna=silhouette('anna')
 assert(silhouette('verconis')<blue && blue<anna && anna<silhouette('dancer'))
+
+// Zooming changes only the tessellation of the fine appendages. The posed
+// attachment points, including those used to frame a portrait, must not move.
+const camera=new PerspectiveCamera(35,1,.1,80)
+for (const kind of ['blue','dancer','dragon','exoptata']) {
+  const model=createSeaSlug(3,kind)
+  model.poseBody(1.2,.8)
+  const samples=model.viewSamples()
+  const full=new Map()
+  model.slug.traverse(mesh=>{if (mesh.isMesh) full.set(mesh.geometry,mesh.geometry.index)})
+  const count=()=>Array.from(full.keys()).reduce((sum,g)=>sum+g.index.count,0)
+  const near=count()
+  camera.position.z=25
+  model.setDetail(camera)
+  assert(count()<near*.8,kind+' distant detail should cut triangle count')
+  for (const geometry of full.keys()) {
+    const {index,attributes}=geometry
+    assert.equal(index.count%3,0)
+    assert(index.array.every(i=>i<attributes.position.count))
+  }
+  assert.deepEqual(model.viewSamples(),samples)
+  camera.position.z=3
+  model.setDetail(camera)
+  for (const [geometry,index] of full) assert.equal(geometry.index,index)
+  camera.position.z=25
+  model.setDetail(camera)
+  model.setDetail()
+  assert.equal(count(),near,'Portraits always use close-up detail')
+  model.dispose()
+}
 
 // Measure the unposed skirt at both ends and the raised back above its shoulders.
 {

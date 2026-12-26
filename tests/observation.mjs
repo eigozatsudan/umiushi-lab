@@ -244,8 +244,17 @@ const originalIndices=plants.map(plant=>plant.geometry.index)
 // A running search and a subsequent one must both match the triangles Three.js
 // actually draws, even if reduced motion keeps all morph weights unchanged.
 const frond=plants[1]
+let vertexReads=0
+const vertexPosition=frond.getVertexPosition
+frond.getVertexPosition=function(...args) {
+  vertexReads++
+  return vertexPosition.apply(this,args)
+}
 const prepareFrond=createSightLines([frond],[])
 const runningSearch=prepareFrond()
+assert(!runningSearch(new Vector3(9,0,0),new Vector3(9,0,1)))
+assert.equal(vertexReads,0,'Do not pose every leaf to test a ray outside the clump')
+frond.getVertexPosition=vertexPosition
 function checkFrond() {
   const bounds=frond.geometry.boundingBox.clone().translate(frond.position)
   const blocked=prepareFrond()
@@ -280,4 +289,11 @@ for (const [i,plant] of plants.entries()) {
   assert.equal(plant.geometry.index,originalIndices[i])
   if (plant===frond) assert.deepEqual(checkFrond(),closeHits)
 }
+detailCamera.position.copy(frond.geometry.boundingSphere.center).add(frond.position)
+detailCamera.position.z-=frond.geometry.boundingSphere.radius+.1
+aquarium.seaweed.setDetail(detailCamera)
+assert.notEqual(frond.geometry.index,originalIndices[1],'A plant behind the eye only needs its distant shadow mesh')
+detailCamera.lookAt(frond.geometry.boundingSphere.center.clone().add(frond.position))
+aquarium.seaweed.setDetail(detailCamera)
+assert.equal(frond.geometry.index,originalIndices[1],'Turning back must restore the nearby leaves')
 console.log('Focus visibility, snail clearance, anchored blades, sway bounds and detail levels verified')

@@ -3,6 +3,43 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import type {Species} from './species.ts'
 export {createMantleTexture} from './mantleSkin.ts'
 
+// A lathe repeats its profile around the axis, including the seam. For merged
+// plumes and fans restart at each branch, sharing all colours and morphs.
+const distantIndices=new WeakMap<T.BufferGeometry,T.BufferAttribute>()
+function simplifyLathe(geometry:T.BufferGeometry,part:T.LatheGeometry,step:number,rowStep=1) {
+  const {points,segments}=part.parameters, rows=points.length
+  const indices:number[]=[]
+  for (let base=0;base<geometry.attributes.position.count;base+=(segments+1)*rows) {
+    for (let column=0;column<segments;column+=step) {
+      for (let row=0;row<rows-1;row+=rowStep) {
+        const a=base+column*rows+row, b=base+Math.min(column+step,segments)*rows+row
+        const next=Math.min(rowStep,rows-1-row)
+        indices.push(a,b,a+next,b+next,a+next,b)
+      }
+    }
+  }
+  distantIndices.set(geometry,new T.Uint16BufferAttribute(indices,1))
+}
+
+export function createAppendageDetail(slug:T.Group) {
+  const geometries=new Set<T.BufferGeometry>()
+  slug.traverse(part=>{
+    if (part instanceof T.Mesh && distantIndices.has(part.geometry)) geometries.add(part.geometry)
+  })
+  const levels=Array.from(geometries,geometry=>({geometry,near:geometry.index!,far:distantIndices.get(geometry)!}))
+  let detailed=true
+  return (camera?:T.PerspectiveCamera)=>{
+    if (!levels.length) return
+    // Project the 2.6-unit body length onto the view. Leave a gap between
+    // thresholds so a small head lift cannot toggle the mesh every frame.
+    const fraction=camera ? 1.3*slug.scale.x*camera.projectionMatrix.elements[5]/camera.position.distanceTo(slug.position) : Infinity
+    const close=fraction>(detailed ? .24 : .30)
+    if (detailed===close) return
+    detailed=close
+    for (const {geometry,near,far} of levels) geometry.setIndex(close ? near : far)
+  }
+}
+
 // Short, flattened oral lobes emerge from beneath the leading edge of the mantle.
 export function createOralLobe(kind:'blue'|'anna'|'dancer'|'verconis',side:number) {
   const [base,edge]={
@@ -133,12 +170,13 @@ export function createRhinophore(species: Exclude<Species,'leaf'> = 'blue') {
   }
   shape.morphAttributes.position=bentPositions
   shape.morphAttributes.normal=bentNormals
+  simplifyLathe(shape,shape,3)
   return shape
 }
 
 export function createGillPlume(stemColor = 0xe98337, tipColor = 0xffe7bd) {
   // Merge the stem and tapered leaflets into one draw per plume.
-  const pieces:T.BufferGeometry[]=[]
+  const pieces:T.LatheGeometry[]=[]
   const up=new T.Vector3(0,1,0)
   const stemPigment = new T.Color(stemColor), tipPigment = new T.Color(tipColor)
   const color = new T.Color()
@@ -209,12 +247,13 @@ export function createGillPlume(stemColor = 0xe98337, tipColor = 0xffe7bd) {
   geometry.morphAttributes.position=[pos]
   geometry.morphAttributes.normal=[folded.getAttribute('normal')]
   folded.dispose()
+  simplifyLathe(geometry,pieces[0],2,2)
   return geometry
 }
 
 export function createCerataFan(surface: boolean, side: number, size: number, row: number) {
   const count=surface ? 9-row : 5
-  const pieces:T.BufferGeometry[]=[]
+  const pieces:T.LatheGeometry[]=[]
   const color=new T.Color()
   const basePigment = new T.Color(surface ? 0xb9dfed : 0xe7b7ec)
   const middle = new T.Color(surface ? 0x2a7fbf : 0xfa743e)
@@ -286,5 +325,6 @@ export function createCerataFan(surface: boolean, side: number, size: number, ro
   }
   const fan=mergeGeometries(pieces)!
   pieces.forEach(piece=>piece.dispose())
+  simplifyLathe(fan,pieces[0],2)
   return fan
 }

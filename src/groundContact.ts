@@ -6,10 +6,8 @@ type Support={triangle:Contact[],mesh:T.Mesh,retractable:boolean}
 
 export function createGroundContact(slug:T.Group,model:ReturnType<typeof createSlugBody>,
   appendages:T.Group[],anchors:{triangle:Contact[]}[],supports:Map<T.Group,Support>) {
-  const {body,geometry,position,normal,rings,slices,chin,surface,dancer,skirt,rimLift}=model
+  const {body,geometry,position:rest,normal,rings,slices,chin,surface,dancer,skirt,rimLift}=model
   const offset=new T.Vector3()
-  // Fit a lateral slope to each section while preserving its vertical thickness.
-  const rest = position.clone()
   // Enclose both signs of the two blended morphs, including poses between targets.
   const [poseA,poseB,tailPose,turnPose,strokeA,strokeB,spreadPose] = geometry.morphAttributes.position!
   let poseRadius = 0
@@ -36,9 +34,11 @@ export function createGroundContact(slug:T.Group,model:ReturnType<typeof createS
   function sectionShift(ring:number,z:number) {
     return lifts[ring]+slopes[ring]*(z-rest.getZ(ring*(slices+1)))
   }
-  geometry.attributes.position = new T.Float32BufferAttribute(position.array,3).setUsage(T.DynamicDrawUsage)
-  const grounded = geometry.attributes.position
+  // Keep the original attributes as the rest pose and only copy the two
+  // buffers that are changed when the foot conforms to the terrain.
+  const grounded = new T.Float32BufferAttribute(rest.array,3).setUsage(T.DynamicDrawUsage)
   const groundedNormals = new T.Float32BufferAttribute(normal.array,3).setUsage(T.DynamicDrawUsage)
+  geometry.setAttribute('position', grounded)
   geometry.setAttribute('normal', groundedNormals)
   const supportRotation=new T.Quaternion()
   let launchHeight: number | undefined

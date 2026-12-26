@@ -142,7 +142,10 @@ export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof c
   function showPortrait() {
     if (!selected) return
     moonReflection.value=0
-    selected.photo ||= takePortrait(selected.slug,selected.kind)
+    if (!selected.photo) {
+      selected.setDetail()
+      selected.photo=takePortrait(selected.slug,selected.kind)
+    }
     if (selected.photo) specimenImage.src=selected.photo
     else specimenImage.removeAttribute('src')
   }

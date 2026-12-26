@@ -64,11 +64,14 @@ try {
       shade.update([crawler],snail,()=>1)
       return sample(12)[0]
     }
-    const touching=shadowAt(0),lifted=shadowAt(.6)
+    const touching=shadowAt(0),version=shade.map.version
+    shade.update([crawler],snail,()=>1)
+    const unchanged=shade.map.version===version
+    const lifted=shadowAt(.6)
     shade.update([],snail,()=>1)
     const cleared=sample(12)
     renderer.dispose()
-    return {portrait,near,tank,far,touching,lifted,cleared,front,back}
+    return {portrait,near,tank,far,touching,lifted,cleared,front,back,unchanged}
   })
   const {portrait,near,tank,far,touching,lifted,cleared}=result
   assert(portrait[0]>near[0] && near[0]>tank[0],JSON.stringify(result))
@@ -77,6 +80,7 @@ try {
   assert.deepEqual(result.front.rock,result.front.animal,'Keep the foreground clear')
   assert(result.back.rock[0]<result.back.animal[0]-10,'Distant rock should recede behind the subject')
   assert(touching<lifted && lifted<tank[0],JSON.stringify(result))
+  assert(result.unchanged,'A stationary footprint should not trigger a texture upload')
   assert.deepEqual(tank,cleared,'Removing a specimen must clear its shadow')
 
   // Isolate the suspended particles against black so the moonlit glass and

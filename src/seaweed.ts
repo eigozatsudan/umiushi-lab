@@ -296,15 +296,20 @@ export function createSeaweed(surfaceAt:(x:number,z:number)=>number, random: () 
     const mesh = new T.Mesh(geometry,material)
     mesh.position.set(x,0,z)
     group.add(mesh)
-    const center=geometry.boundingSphere!.center.clone().add(mesh.position)
+    const bounds=geometry.boundingSphere!.clone().translate(mesh.position)
     const lag=form==='ribbon' ? .13 : form==='kelp' ? .44 : .68
-    return {mesh,near,far,center,height,phase:.62*x+.40*z-lag*height,lag}
+    return {mesh,near,far,bounds,height,phase:.62*x+.40*z-lag*height,lag}
   })
+  const frustum=new T.Frustum(), viewProjection=new T.Matrix4()
   function setDetail(camera:T.PerspectiveCamera) {
-    const scale=.5/Math.tan(T.MathUtils.degToRad(camera.fov*.5))
-    for (const {mesh,near,far,center,height} of clumps) {
-      const fraction=scale*height/camera.position.distanceTo(center)
-      if (fraction<.28) mesh.geometry.setIndex(far)
+    // Plants outside the view still cast shadows. Keep their cheaper mesh
+    // even when the tracking camera passes close behind them.
+    camera.updateMatrixWorld()
+    frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
+    const scale=.5*camera.projectionMatrix.elements[5]
+    for (const {mesh,near,far,bounds,height} of clumps) {
+      const fraction=scale*height/camera.position.distanceTo(bounds.center)
+      if (fraction<.28 || !frustum.intersectsSphere(bounds)) mesh.geometry.setIndex(far)
       else if (fraction>.34) mesh.geometry.setIndex(near)
     }
   }

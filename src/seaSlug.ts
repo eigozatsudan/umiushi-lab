@@ -1,7 +1,7 @@
 import * as T from 'three'
 import {createLeafRhinophore} from './leafSlug.ts'
 import {skinGrain} from './mantleSkin.ts'
-import {createRhinophore, createTentacle, createGillPlume, createCerataFan, createOralLobe} from './slugDetails.ts'
+import {createRhinophore, createTentacle, createGillPlume, createCerataFan, createOralLobe, createAppendageDetail} from './slugDetails.ts'
 
 import {createSlugBody} from './slugBody.ts'
 import {createGroundContact, type Contact} from './groundContact.ts'
@@ -218,7 +218,6 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
   function settleOnGround(heightAt:(x:number,z:number)=>number,swim=0,swimHeight?:number) {
     settle(heightAt,swim,swimHeight,probe,arch,movingSupports)
   }
-  body.frustumCulled=false
   const lips=species==='blue' ? new T.Mesh(new T.SphereGeometry(.13,14,8),
     new T.MeshStandardMaterial({color:0xedbb70,roughness:.66})) : undefined
   if (lips) {
@@ -311,5 +310,6 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
     for (const geometry of geometries) geometry.dispose()
     for (const material of materials) material.dispose()
   }
-  return {slug, poseBody, poseBite, mouthPosition, footPosition, footRadius, settleOnGround, viewSamples, viewBounds, dispose}
+  return {slug, poseBody, poseBite, mouthPosition, footPosition, footRadius, settleOnGround, viewSamples, viewBounds,
+    setDetail:createAppendageDetail(slug), dispose}
 }

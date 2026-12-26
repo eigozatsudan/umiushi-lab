@@ -63,6 +63,7 @@ export async function startScene(canvas: HTMLCanvasElement, compactLayout: Media
     fish.group.visible=showFish && !following
     if (fishToggle.disabled!==following) fishToggle.disabled=following
     aquarium.seaweed.setDetail(camera)
+    for (const specimen of manager.specimens) specimen.setDetail(camera)
     lighting.prepareView(camera,time,manager.specimens,snail.group,manager.feeding.food)
     view.updateMarker()
     renderer.render(scene,camera)
