@@ -10,7 +10,7 @@ function porousSurface(random:()=>number) {
       const d=Math.hypot(i-x0,j-y0)/r
       const pit=1-T.MathUtils.smoothstep(d,.18,.83)
       const rim=Math.exp(-((d-1)**2)*14)
-      const tone=180+62*random()+48*rim-125*pit
+      const tone=194+54*random()+48*rim-125*pit
       const k=4*((y+j)*size+x+i)
       data[k]=data[k+1]=data[k+2]=tone
       data[k+3]=255
@@ -60,12 +60,18 @@ export function createShoreLife(shelves:T.Mesh, random:()=>number) {
   // Tapered, pale growing tips on the edge and upper surfaces of a table.
   function sprig(x:number,y:number,z:number,dx:number,dy:number,dz:number,r:number,body:T.Color) {
     const tilt=2*random()-1
-    rings(4,5,(i,a)=>{
-      const t=[0,.58,.89,1][i], width=[1,.85,.59,0][i]*r*(.8+.4*random())
+    const sides=5
+    rings(3,sides,(i,a)=>{
+      const t=[0,.58,.87][i], width=[1,.85,.56][i]*r*(.8+.4*random())
       const bend=tilt*t*(1-t)*r*3
-      tint.copy(body).lerp(ivory,t**4*.76).multiplyScalar(.77+.66*t+.36*random())
+      tint.copy(body).lerp(ivory,t**4*.65).multiplyScalar(.70+.84*t+.36*random())
       vertex(x+dx*t+width*Math.cos(a)+bend,y+dy*t,z+dz*t+width*Math.sin(a))
     })
+    // Share the tip so the pale end catches light as a single rounded cap.
+    const tip=positions.length/3, last=tip-sides
+    tint.copy(body).lerp(ivory,.85).multiplyScalar(1.65)
+    vertex(x+dx,y+dy,z+dz)
+    for (let j=0;j<sides;j++) indices.push(last+j,tip,last+(j+1)%sides)
   }
 
   function table(x:number,z:number,size:number,color:number) {
@@ -81,7 +87,7 @@ export function createShoreLife(shelves:T.Mesh, random:()=>number) {
       const wave=.056*Math.cos(3*a+phase)+.018*Math.cos(11*a)+.126*Math.sin(a+phase)
       return new T.Vector3(x+reach*Math.cos(a),base.y+size*h+reach*wave,z+.77*reach*Math.sin(a))
     }
-    rings(radius.length,56,(i,a)=>{
+    rings(radius.length,44,(i,a)=>{
       const p=point(radius[i],a,rise[i])
       const rim=i===5 ? .68 : i===4 || i===6 ? .23 : 0
       tint.copy(body).lerp(ivory,rim).multiplyScalar((i<4 ? .59 : .95)+.55*random())
@@ -89,7 +95,7 @@ export function createShoreLife(shelves:T.Mesh, random:()=>number) {
     })
     // Adjacent tiers overlap. Vary the spacing and angle of their twigs.
     for (let row=0;row<4;row++) {
-      const count=9+row*10
+      const count=(size<.4 ? 6 : 7)*(row+1)
       for (let i=0;i<count;i++) {
         const a=phase+tau*(i+.65*random())/count+.36*row
         const r=.20+.235*row+.08*(random()-.5)
@@ -165,10 +171,10 @@ export function createShoreLife(shelves:T.Mesh, random:()=>number) {
   }
 
   // Keep the open sand channels and the three feeding spots accessible.
-  table(-1.63,-.23,.51,0xba803e)
-  table(-1.29,.07,.38,0xc7915d)
-  table(1.77,-.24,.46,0x8e9c54)
-  table(2.09,-.1,.31,0xc29755)
+  table(-1.63,-.23,.51,0xe19149)
+  table(-1.29,.07,.38,0xe5ac75)
+  table(1.77,-.24,.46,0x7abe8e)
+  table(2.09,-.1,.31,0xd3ab66)
   table(-3.71,1.36,.39,0xbb8045)
   table(-3.28,1.74,.29,0x99a454)
   table(3.98,-2.01,.34,0xbb8965)
@@ -191,6 +197,15 @@ export function createShoreLife(shelves:T.Mesh, random:()=>number) {
   fan(-.44,-2.33,1.12,-.12,0xd23a23)
   fan(3.12,-2.37,.91,.09,0xe26125)
   fan(-4.11,1.06,.66,-.65,0xc92b36)
+
+  // Cascade down the two outer ridges, opening towards the middle.
+  table(-4.50,-2.57,.67,0xee9466)
+  table(-4.42,-1.91,.5,0xde715c)
+  table(-4.98,-1.84,.34,0xf4b975)
+  branches(-3.22,-2.9,.77,0xee8c76)
+  table(4.69,-2.38,.48,0x83c9ae)
+  branches(4.96,-1.93,.71,0xbd87d1)
+  sponges(4.87,-1.76,.45,0xff7d32)
 
   const geometry=new T.BufferGeometry()
   geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3))

@@ -33,6 +33,8 @@ export const rimShader = `
   }
 `
 
+const outerX=halfWidth+.012, outerZ=halfDepth+.012
+
 // Join the four sides with mitred cuts. The open top has a polished flat
 // surface between two narrow bevels, visible even when looking straight down.
 function paneGeometry() {
@@ -45,7 +47,7 @@ function paneGeometry() {
       const k=positions.length/3
       for (const [x,z] of [corners[i],corners[(i+1)%4]]) {
         // Keep the outside face clear of the sand bed, including its vertical cut.
-        positions.push(x*(4.512-inset),y,z*(2.762-inset))
+        positions.push(x*(outerX-inset),y,z*(outerZ-inset))
         bevels.push(light)
       }
       if (j>0) indices.push(k-2,k-1,k,k,k-1,k+1)
@@ -94,8 +96,8 @@ export function createGlass() {
       float shafts = smoothstep(-.2,1.74,bands)*(.63+.37*cos(1.94*u+phase*.31));
       float strands = sin(37.*u+curl*4.+phase)+.72*sin(57.*u-phase*1.3);
       float wash = .48+.52*cos(1.22*u+.36*phase);
-      float scatter = exp(-.8*depth);
-      vec3 water = mix(deep,shallow,exp(-1.03*depth));
+      float scatter = exp(-.66*depth);
+      vec3 water = mix(deep,shallow,exp(-.73*depth));
       // Project two hazy rock ridges beyond the far pane. World coordinates
       // keep the relief continuous around the glass corners during an orbit.
       vec2 farReef = pane.xz-2.6*ray.xz;
@@ -108,14 +110,18 @@ export function createGlass() {
         +.41*smoothstep(-.12,.15,ledge-pane.y);
       water = mix(water,deep*vec3(.34,.51,.54),rock);
       water *= .74+.26*wash;
-      water += sunlight*(.08*wash+(.44+.10*strands)*shafts)*scatter*(1.-rock);
+      // At night the narrow window light only reaches one side of the reef.
+      float source = 1.-smoothstep(.2,3.8,abs(u+3.6));
+      float beam = mix(.054*wash+(.34+.09*strands)*shafts,
+        .015*wash+(.095+.86*source)*(.14+shafts*(.87+.13*strands)),nightGlass);
+      water += sunlight*beam*scatter*(1.-rock);
       return vec4(water,.04+.96*haze);
     }
 
     void main() {
       vec3 eye = cameraPosition-pane;
       vec3 ray = normalize(eye);
-      vec2 border = vec2(4.512,2.762)-abs(pane.xz);
+      vec2 border = vec2(${outerX},${outerZ})-abs(pane.xz);
       float side = max(border.x,border.y);
       float edge = min(side,min(3.53-pane.y,pane.y+.32));
       float aa = max(.001,fwidth(edge)*.6);
@@ -141,7 +147,7 @@ export function createGlass() {
         shine += 1.-smoothstep(.003,.011+aa,edge);
         float bevel = clamp(shine,0.,1.)*(.62+.3*abs(dot(ray,normalize(vec3(-.4,1.,.3)))));
         gl_FragColor = vec4(mix(glass,sunlight,.17+.83*bevel),.007+.13*fresnel+.09*window);
-        gl_FragColor.a += (.41*seal+.48*bevel)*visibility*mix(.52,1.,smoothstep(-.32,.06,pane.y));
+        gl_FragColor.a += (.29*seal+.43*bevel)*visibility*mix(.52,1.,smoothstep(-.32,.06,pane.y));
       }
       float wet = 1.-smoothstep(.013,.021+dy,abs(depth));
       float crest = 1.-smoothstep(.003,.009+dy,abs(depth+.009));

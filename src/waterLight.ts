@@ -36,7 +36,7 @@ export function addSkinReflections(material:T.MeshStandardMaterial, moonlight:T.
        float grazing = 1.0 - saturate(dot(normal, eyeDirection));
        vec3 moon = mat3(viewMatrix) * normalize(vec3(-0.35, 0.8, -0.5));
        float rim = pow(grazing, 1.65) * smoothstep(-0.45, 0.55, dot(normal, moon));
-       outgoingLight += moonReflection * rim * vec3(0.10, 0.22, 0.35);
+       outgoingLight += moonReflection * rim * vec3(0.11, 0.32, 0.57);
        #if NUM_DIR_LIGHTS > 0
          vec3 sun = directionalLights[0].direction;
          float backlight = saturate(.32-.68*dot(normal,sun));
@@ -45,21 +45,25 @@ export function addSkinReflections(material:T.MeshStandardMaterial, moonlight:T.
            // Backlight through the thin lateral folds, with a diffuse band
            // just inside the lip. Keep depth writing and the opaque silhouette.
            float lip = pow(abs(sin(6.283185*vRoughnessMapUv.y)),6.0);
-           outgoingLight += tissue*(.024+.29*lip)*backlight*vec3(1.0,.82,.69);
+           float thin = lip*(.08+.32*backlight+.19*grazing);
+           outgoingLight += tissue*(.024*backlight+thin)*vec3(1.0,.86,.75);
            vec3 ray = inverseTransformDirection(reflect(-eyeDirection,normal),viewMatrix);
            vec2 uv = vec2(.5+atan(ray.z,ray.x)/6.283185,.5+.5*ray.y);
            float film = 1.0-smoothstep(.17,.53,roughnessFactor);
            vec3 environment = texture2D(waterReflections,uv).rgb;
-           outgoingLight += environment*(.028+.16*film+.19*grazing*grazing)*(1.0-.68*moonReflection);
+           // Keep the colour of the mantle in the broad reflection. Only
+           // the bright streaks of the window reflect its full white light.
+           vec3 reflection = environment*(.54+.46*sqrt(diffuseColor.rgb)+.65*environment);
+           outgoingLight += reflection*(.016+.17*film+.23*grazing*grazing)*(1.0-.68*moonReflection);
            vec3 windowDir = mat3(viewMatrix)*normalize(vec3(-.55,.80,-.45));
            float alignment = saturate(dot(normal,normalize(windowDir+eyeDirection)));
-           float sheen = pow(alignment,mix(15.0,100.0,film))*(.06+.11*film);
-           outgoingLight += (1.0-moonReflection)*directionalLights[0].color*sheen*saturate(dot(normal,windowDir));
+           float sheen = pow(alignment,mix(35.0,185.0,film))*(.085+.29*film);
+           outgoingLight += (1.0-.58*moonReflection)*directionalLights[0].color*sheen*saturate(dot(normal,windowDir));
          #else
            // The fine gill vanes and cerata catch light on both surfaces.
            // Soften their shaded edges without washing out the darker cores.
-           outgoingLight += tissue*backlight*(.075+.21*grazing);
-           outgoingLight += tissue*grazing*grazing*.09;
+           outgoingLight += tissue*backlight*(.095+.26*grazing);
+           outgoingLight += tissue*grazing*grazing*.15;
          #endif
        #endif
        #include <opaque_fragment>`)
@@ -68,7 +72,7 @@ export function addSkinReflections(material:T.MeshStandardMaterial, moonlight:T.
 
 // Distance from a submerged fragment to the eye or the first pane / water
 // surface, whichever is closer. Air outside the tank never adds turbidity.
-const waterPath=`
+const waterPath=(scenery:boolean)=>`
   vec3 sight = cameraPosition-waterPosition;
   float distanceToEye = length(sight);
   vec3 directionToEye = sight/max(distanceToEye,.00001);
@@ -76,9 +80,18 @@ const waterPath=`
   vec3 travel = abs(boundary-waterPosition)/max(abs(directionToEye),vec3(.00001));
   float path = min(distanceToEye,min(travel.x,min(travel.y,travel.z)));
   // Red light attenuates first. The blue-green veil is a separate contribution.
-  vec3 transmission = exp(-vec3(.093,.040,.025)*path);
-  float scatter = 1.-exp(-waterDensity*path);
-  outgoingLight = outgoingLight*transmission + waterTint*scatter;
+  float depth = smoothstep(1.8,6.8,path);
+  float opticalPath = path*(.72+.28*depth);
+  vec3 transmission = exp(-vec3(.074,.031,.018)*opticalPath);
+  float scatter = 1.-exp(-waterDensity*opticalPath);
+  vec3 veil = mix(vec3(.8,1.25,.84),vec3(.52,.78,1.34),depth);
+  outgoingLight = outgoingLight*transmission + waterTint*veil*scatter;
+  ${scenery ? `
+    // Soften distant reef detail while keeping markings on the animals legible.
+    float luminance = dot(outgoingLight,vec3(.2126,.7152,.0722));
+    vec3 haze = waterTint*vec3(.28,.34,.47) + .22*luminance;
+    outgoingLight = mix(outgoingLight,haze,.34*depth);
+  ` : ''}
 `
 
 export function createBedCaustics(surfaces:T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>[], pattern:T.Texture, shade?:T.Texture) {
@@ -90,9 +103,10 @@ export function createBedCaustics(surfaces:T.Mesh<T.BufferGeometry,T.MeshStandar
   const immersed=new WeakSet<T.Object3D>()
   const coated=new WeakSet<T.MeshStandardMaterial>()
   let phase=0
-  function immerse(root:T.Object3D,bed=false) {
+  function immerse(root:T.Object3D,kind:'subject'|'bed'|'seaweed'='subject') {
     if (immersed.has(root)) return
     immersed.add(root)
+    const bed=kind==='bed'
     root.traverse(part=>{
       if (!(part instanceof T.Mesh) || !(part.material instanceof T.MeshStandardMaterial)) return
       const material=part.material
@@ -100,7 +114,7 @@ export function createBedCaustics(surfaces:T.Mesh<T.BufferGeometry,T.MeshStandar
       coated.add(material)
       const prior=material.onBeforeCompile
       const key=material.customProgramCacheKey()
-      material.customProgramCacheKey=()=>key+'|submerged|'+bed
+      material.customProgramCacheKey=()=>key+'|submerged|'+kind
       material.onBeforeCompile=(shader,renderer)=>{
         prior.call(material,shader,renderer)
         shader.uniforms.causticMap={value:pattern}
@@ -131,13 +145,13 @@ export function createBedCaustics(surfaces:T.Mesh<T.BufferGeometry,T.MeshStandar
             }`).replace('#include <opaque_fragment>',`
             if (underWater) {
               ${bed && shade ? `outgoingLight *= 1.0-.72*texture2D(footShade,waterPosition.xz/vec2(${(2*halfWidth).toFixed(1)},${2*halfDepth})+.5).r;` : ''}
-              ${waterPath}
+              ${waterPath(kind!=='subject')}
             }
             #include <opaque_fragment>`)
       }
     })
   }
-  for (const surface of surfaces) immerse(surface,true)
+  for (const surface of surfaces) immerse(surface,'bed')
   function advance(seconds:number) {
     if (!strength.value) return
     phase=(phase+.17*seconds)%(2*Math.PI)

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {Vector3} from 'three'
 import {schoolWithSeed} from './support/fish.mjs'
+import {limitX,limitZ} from '../src/tankDimensions.ts'
 
 const school=schoolWithSeed(57)
 const fish=school.group.children
@@ -11,7 +12,7 @@ const point=new Vector3()
 const [skin,fins]=fish[0].children
 const tail=[], head=[], pectoral=[]
 const span=values=>Math.max(...values)-Math.min(...values)
-let overtaken=false, coasting=0
+let overtaken=false, coasting=0, widest=0, deepest=0
 for (let tick=0;tick<6000;tick++) {
   if (tick%900===120) school.startle()
   school.advance(.05)
@@ -42,12 +43,15 @@ for (let tick=0;tick<6000;tick++) {
   for (const f of fish) for (const mesh of f.children) {
     for (let j=tick%13;j<mesh.geometry.attributes.position.count;j+=13) {
       mesh.getVertexPosition(j,point).applyMatrix4(mesh.matrixWorld)
-      assert(Math.abs(point.x)<4.49 && Math.abs(point.z)<2.74 && point.y>1.45 && point.y<3.15,
+      widest=Math.max(widest,Math.abs(point.x))
+      deepest=Math.max(deepest,Math.abs(point.z))
+      assert(Math.abs(point.x)<limitX && Math.abs(point.z)<limitZ && point.y>1.45 && point.y<3.15,
         'Fish left the open water')
     }
   }
 }
 assert(overtaken && coasting>6,'A faster fish should pass the coasting leader')
+assert(widest>4.5 && deepest>2,'The shoal should use the wider swimming area')
 assert(span(tail)>.18 && span(head)<.01 && span(pectoral)>.75)
 
 const quiet=schoolWithSeed(9), startled=schoolWithSeed(9)

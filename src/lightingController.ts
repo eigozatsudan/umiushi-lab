@@ -18,7 +18,7 @@ export function createLightingController(scene:T.Scene,renderer:T.WebGLRenderer,
   const room = createRoom()
   const shade=createContactShade()
   const water=createBedCaustics(aquarium.surfaces,waterLight.map!,shade.map)
-  water.immerse(aquarium.seaweed.group)
+  water.immerse(aquarium.seaweed.group,'seaweed')
   const roomBackground = new T.Color()
   const inspectionLight = new T.PointLight(0xffe6b8,0,2.2)
   const tapHint = document.getElementById('tap-hint')!
@@ -39,7 +39,7 @@ export function createLightingController(scene:T.Scene,renderer:T.WebGLRenderer,
       waterLight.position.set(-5.4,3.5,-5.6)
     } else if (mode==='night') {
       // Raking moonlight catches the wet mantle and feelers against the darker sand.
-      light.position.set(2,3,-6)
+      light.position.set(-3.5,5.1,-5.4)
       waterLight.position.set(-1.8,5.8,-4.2)
     } else {
       light.position.set(-3,8,4)

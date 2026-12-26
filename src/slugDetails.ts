@@ -103,8 +103,9 @@ export function createRhinophore(species: Exclude<Species,'leaf'> = 'blue') {
     color.copy(sheath).lerp(stalk,T.MathUtils.smoothstep(y,.061,.14))
     if (layer===3 || layer===4) color.lerp(edge,.34+.19*Math.sin(6*angle))
     if (layer>=5 && layer<=7) color.multiplyScalar(.38)
-    if (layer>=firstPlate && !crest) color.multiplyScalar(.54+.41*ridge)
-    color.lerp(edge,y>.416 ? .96 : crest ? .34+.43*slope*y/.448 : .25*ridge)
+    if (layer>=firstPlate && !crest) color.multiplyScalar(.46+.5*ridge)
+    color.lerp(edge,y>.416 ? .96 : crest ? .42+.45*slope*y/.448 : .25*ridge)
+    if (crest) color.multiplyScalar(1.38)
     color.multiplyScalar(.58+.42*T.MathUtils.smoothstep(y,-.026,.064))
     colors.push(color.r,color.g,color.b)
   }
@@ -154,12 +155,12 @@ export function createGillPlume(stemColor = 0xe98337, tipColor = 0xffe7bd) {
     for (let i=0; i<positions.count; i++) {
       const along=[0,.36,.72,1][i%4]
       positions.setY(i,positions.getY(i)-arch*4*along*(1-along))
-      const highlight=arch ? .06+.87*along**2 : .66*(start.y+along*length)
+      const highlight=arch ? .06+.92*along**2 : .74*(start.y+along*length)
       color.copy(stemPigment).lerp(tipPigment,highlight)
       // A pale central rib and darker inner vanes remain visible in shadow.
       if (!arch) color.lerp(tipPigment,.38*Math.max(0,Math.cos(2*Math.PI*Math.floor(i/4)/6)))
       else color.multiplyScalar(.74+.26*along)
-      color.multiplyScalar(.55+.45*T.MathUtils.smoothstep(start.y+along*length,0,.16))
+      color.multiplyScalar(.45+.78*T.MathUtils.smoothstep(start.y+along*length,0,.16))
       colors.push(color.r,color.g,color.b)
     }
     part.setAttribute('color',new T.Float32BufferAttribute(colors,3))

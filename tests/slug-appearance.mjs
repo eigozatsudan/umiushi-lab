@@ -1,8 +1,32 @@
 import assert from 'node:assert/strict'
 import {Box3,Vector3} from 'three'
 import {createSeaSlug} from '../src/seaSlug.ts'
+import {createSlugBody} from '../src/slugBody.ts'
 
 const flat=()=>0
+function checkBlueMarkings(material) {
+  const rgb=material.map.image.data
+  const {width,height,data}=material.bumpMap.image
+  let spots=0, background=0, spotHeight=0, backgroundHeight=0
+  for (let i=0;i<data.length;i++) {
+    const r=rgb[4*i],g=rgb[4*i+1],b=rgb[4*i+2]
+    assert(!(r<30 && g>170 && b<80),'A clipped red channel turned the yellow pigment green')
+    // Only compare the flanks. Exclude the dorsal stripe and the mantle lip.
+    const v=(Math.floor(i/width)+.5)/height
+    const side=Math.min(v,1-v)
+    if (side<.06 || side>.15) continue
+    if (r>230 && g>170 && b<135) {
+      spots++
+      spotHeight+=data[i]
+    } else if (b>100 && r<50 && g<130) {
+      background++
+      backgroundHeight+=data[i]
+    }
+  }
+  assert(spots && background && spotHeight/spots>backgroundHeight/background,
+    'Yellow spots must be raised above the surrounding blue skin')
+}
+
 function silhouette(kind) {
   const animal=createSeaSlug(0,kind)
   animal.poseBody(0,.08)
@@ -12,6 +36,7 @@ function silhouette(kind) {
   const foot=animal.footPosition(new Vector3())
   assert(foot.y>=0 && foot.y<.01,kind+' sole must stay planted')
   if (kind==='blue') {
+    checkBlueMarkings(mantle.material)
     const mouth=animal.mouthPosition(new Vector3())
     assert(Math.abs(mouth.z+.17)<.03 && Math.abs(mouth.x-1.30)<.01,'Relaxed mouth must align with feeding seats')
     assert(mouth.y-foot.y<.03,'The rounded head lifted the mouth out of reach')
@@ -24,6 +49,17 @@ function silhouette(kind) {
 // stand in for a difference in mantle shape.
 const blue=silhouette('blue'), anna=silhouette('anna')
 assert(silhouette('verconis')<blue && blue<anna && anna<silhouette('dancer'))
+
+// Measure the unposed skirt at both ends and the raised back above its shoulders.
+{
+  const {position,rings,slices}=createSlugBody(3,'dancer')
+  const section=u=>Math.round(u*rings)*(slices+1)
+  const width=u=>position.getZ(section(u)+slices/4)-position.getZ(section(u)+3*slices/4)
+  assert(width(.2)<.6*width(.5) && width(.85)<.78*width(.5),'The skirt should taper at both ends')
+  const middle=section(.5)
+  const shoulders=.5*(position.getY(middle+slices/8)+position.getY(middle+7*slices/8))
+  assert(position.getY(middle)-shoulders>.1,'Keep the rounded back distinct from the free margin')
+}
 
 // Work in the fan's local coordinates to distinguish flex from a rigid tilt.
 const animal=createSeaSlug(7,'exoptata')

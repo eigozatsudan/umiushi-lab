@@ -127,7 +127,7 @@ export function createGroundContact(slug:T.Group,model:ReturnType<typeof createS
         const release = swim+.70*along*swim*(1-swim)
         // One dorsoventral flexion per two mantle waves. Keep each section
         // above its solved floor even at the bottom of a downstroke.
-        const bend=arch*(.52*along*along-.14)
+        const bend=arch*(.21*along*along-.06)
         lifts[r] = T.MathUtils.lerp(lifts[r],Math.max(lifts[r]+.16,cruise+bend),release)
       }
     }

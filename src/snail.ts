@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {footprintScale} from './tankDimensions.ts'
 
 function createShell() {
   const shell = new T.SphereGeometry(1,48,40)
@@ -46,7 +47,7 @@ export function createSnail(heightAt:(x:number,z:number)=>number) {
   const path = new T.CatmullRomCurve3([
     [-3.75,-.12],[-3.82,-.44],[-3.98,-.62],[-4.15,-.57],
     [-4.23,-.28],[-4.11,.03],[-3.90,.08],
-  ].map(([x,z])=>new T.Vector3(x,0,z)),true)
+  ].map(([x,z])=>new T.Vector3(x*footprintScale,0,z*footprintScale)),true)
   const length = path.getLength()
   const point = new T.Vector3(), forward = new T.Vector3(), up = new T.Vector3()
   const side = new T.Vector3(), basis = new T.Matrix4()

@@ -57,6 +57,7 @@ for (const kind of ['blue','anna','verconis','dancer']) {
   }
   const variation=samples[0].map((_,i)=>span(samples.map(row=>row[i])))
   assert(variation.slice(0,3).every(delta=>delta>.025),kind+' needs a travelling wave at rest')
+  if (kind==='dancer') assert(variation[0]<.065,'The resting mantle should only ripple gently')
   assert(variation[3]<1e-6 && variation[4]<1e-6,kind+' lifted its foot or mouth')
   assert(variation[5]>.07,kind+' club tip is rigid')
   assert(samples[0].every((start,i)=>Math.abs(start-samples.at(-1)[i])<1e-6))
@@ -214,7 +215,9 @@ for (const kind of ['blue','dancer','anna','verconis']) {
     }
     return Math.max(...heights)-Math.min(...heights)
   }
-  assert(span(1)>3*span(0))
+  const crawling=span(0)
+  assert(crawling>.04 && crawling<.12,'Keep a small flutter while crawling')
+  assert(span(1)>3*crawling)
 }
 
 {

@@ -1,7 +1,7 @@
 import * as T from 'three'
 import {clearFood} from './food.ts'
 import {clearsJelly,surfacePoint} from './surfaceDrift.ts'
-import {waterLevel} from './tankDimensions.ts'
+import {footprintScale,waterLevel} from './tankDimensions.ts'
 
 type MealStage='approaching'|'eating'|'finished'
 
@@ -24,7 +24,7 @@ export function createSurfaceMeal(slug:T.Group, progress:number, swimmers:T.Grou
   // Float just inside the eater's own orbit slot. Closing the lateral distance
   // keeps the whole approach clear even when all twelve slots are occupied.
   function driftWithEater(progress:number) {
-    surfacePoint(progress+.020,track,inset)
+    surfacePoint(progress+.020/footprintScale,track,inset)
     food.position.set(track.x,waterLevel-.05+.012*Math.sin(age*1.6),track.y)
   }
   driftWithEater(progress)

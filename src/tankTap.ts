@@ -1,5 +1,5 @@
 // OrbitControls owns pointer capture. Observe the gesture without consuming it.
-export function onTankTap(canvas: HTMLCanvasElement, tap: (x:number, y:number)=>void) {
+export function onTankTap(canvas: HTMLCanvasElement, tap: (x:number, y:number, pointerType:string)=>void) {
   let candidate: {id:number, x:number, y:number, start:number} | undefined
   const tolerance = 6
   canvas.addEventListener('pointerdown', event => {
@@ -22,7 +22,7 @@ export function onTankTap(canvas: HTMLCanvasElement, tap: (x:number, y:number)=>
     // Pointer capture delivers the release here even if it is outside the tank.
     const {left,right,top,bottom}=canvas.getBoundingClientRect()
     const {clientX:x,clientY:y}=event
-    if (x>=left && x<right && y>=top && y<bottom) tap(x,y)
+    if (x>=left && x<right && y>=top && y<bottom) tap(x,y,event.pointerType)
   })
   canvas.addEventListener('pointercancel', ()=>{candidate=undefined})
   canvas.addEventListener('lostpointercapture', ()=>{candidate=undefined})

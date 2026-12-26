@@ -8,7 +8,7 @@ const profiles = {
   blue:     {breadth:.86, height:1.12, fold:.073, waves:24},
   anna:     {breadth:1.01,height:.97,  fold:.088, waves:19},
   verconis: {breadth:.68, height:1.20, fold:.038, waves:17},
-  dancer:   {breadth:1.44,height:.89,  fold:.22,  waves:22},
+  dancer:   {breadth:1.44,height:.89,  fold:.14,  waves:18},
 }
 
 export function createSlugBody(variant:number,species:Species) {
@@ -28,7 +28,9 @@ export function createSlugBody(variant:number,species:Species) {
     const front=T.MathUtils.clamp((section-.85)/.15,0,1)
     const u=section+.15*front*front*(1-front)
     const head=T.MathUtils.smoothstep(u,.57,.9)
-    const width = i===rings ? 0 : Math.sin(Math.PI*u)**(dancer ? .42 : .56-.17*head)*(.48+.22*u)
+    const width = i===rings ? 0 : Math.sin(Math.PI*u)**(dancer ? .64-.10*head : .56-.17*head)*(.48+.22*u)
+    const mantle=dancer ? T.MathUtils.smoothstep(u,.015,.35) : T.MathUtils.smoothstep(u,.075,.23)
+    const edge=mantle*(1-T.MathUtils.smoothstep(u,dancer ? .69 : .84,1))
     // Keep the blue slug's mouth low against the rock for grazing.
     const bend = (species==='blue' ? .15 : .18-.07*head)*Math.sin(5*u)
     chin[i]=(species==='blue' ? .012 : skirt ? .115 : .045)*front**5
@@ -42,20 +44,21 @@ export function createSlugBody(variant:number,species:Species) {
         pos.push((u-.5)*2.6,.09+width*(.19+.36*c)*cheek,width*.37*taper*cheek*s+bend)
       } else {
         const {breadth,height,fold,waves}=profiles[species]
-        const mantle=T.MathUtils.smoothstep(u,.075,.23)
-        const edge=mantle*(1-T.MathUtils.smoothstep(u,.84,1))
         const phase=waves*u+1.6*s+.8*Math.sin(6*u+rhythm)+.4*Math.sin(rhythm)
-        const ripple=fold*(Math.sin(phase)+.29*Math.sin(2*phase-3*s))
+        const ripple=fold*(Math.sin(phase)+(dancer ? .15 : .29)*Math.sin(2*phase-3*s))
         const rim=Math.abs(s)**(dancer ? 3 : 6)*edge
         // Roll the free lip back underneath itself, then flare out again
         // into a wide, flat foot. Only the exposed rim carries the folds.
         const under=T.MathUtils.smoothstep(-c,0,.33)
         const sole=T.MathUtils.smoothstep(-c,.44,.86)
         const tuck=edge*under*(.46-.54*sole)
-        const radius=width*breadth*(.45+.55*mantle)*(1-tuck+rim*(.13+.65*ripple))
+        const radius=width*breadth*(.45+.55*mantle)*(1-tuck+rim*(.13+(dancer ? .38 : .65)*ripple))
         const dome=.3+.62*c-.08*c**3+.11*edge*under*(1-sole)
-        const y=.09+width*(height*dome*(.56+.44*mantle)+rim*(ripple+.063))
-        const curl=dancer ? .12*rim*Math.sin(phase)*width : -.48*head*width**1.6*s*s
+        // The dancer has a fleshy midline inside a much thinner, rounded skirt.
+        // Keep the extra volume off the foot and the free, moving edge.
+        const back=dancer ? .19*mantle*Math.max(0,c)**4 : 0
+        const y=.09+width*(height*dome*(.56+.44*mantle)+back+rim*(ripple+.063))
+        const curl=(dancer ? .07*rim*Math.sin(phase)*width : 0)-.48*head*width**1.6*s*s
         pos.push((u-.5)*2.6+curl,y,bend+radius*s)
       }
       // Keep equal UV space for the curved sections near the mouth.
@@ -93,7 +96,7 @@ export function createSlugBody(variant:number,species:Species) {
   geometry.morphTargetsRelative = true
   geometry.morphAttributes.position = []
   geometry.morphAttributes.normal = []
-  const rimLift=dancer ? .15 : .092
+  const rimLift=dancer ? .08 : .092
   function addPose(phase:number|'head'|'tail',mode:'crawl'|'swim'|'rim'|'dip'|'spread'='crawl') {
     const pose = position.clone()
     for (let i = 0; i < pose.count; i++) {
@@ -133,13 +136,14 @@ export function createSlugBody(variant:number,species:Species) {
         continue
       }
       if (mode==='swim') {
-        // Two crests travel backwards together along both mantle margins.
-        const edge=width*side**4
+        // Both edges beat together. Let the wave die away where the rolled
+        // margin meets the foot so it doesn't pull the belly up with it.
+        const edge=width*side**4*(1-T.MathUtils.smoothstep(-Math.cos(angle),.14,.60))
         // Use the section, since the rolled rim offsets individual vertices
         // along X and would throw the two sides out of sync.
         const beat=phase+4*Math.PI*Math.floor(i/(slices+1))/rings-.65*side**2
-        pose.setY(i,position.getY(i)+.42*edge*Math.sin(beat))
-        pose.setZ(i,position.getZ(i)+.095*side*edge*Math.cos(beat))
+        pose.setY(i,position.getY(i)+.23*edge*Math.sin(beat))
+        pose.setZ(i,position.getZ(i)+.05*side*edge*Math.cos(beat))
         continue
       }
       if (surface) {
@@ -164,7 +168,7 @@ export function createSlugBody(variant:number,species:Species) {
       // contracts, while the mantle above travels a much shorter distance.
       const sole=width*T.MathUtils.smoothstep(-Math.cos(angle),.26,.85)
       const swell=-(.045*width+.056*sole)*side*Math.cos(wave)
-      const flutter = (dancer ? .075 : .08)*width*side**4*Math.sin(phase + 4*x + side)
+      const flutter = (dancer ? .035 : .08)*width*side**4*Math.sin(phase + 4*x + side)
       // Roll the leaf folds towards the dorsal groove in a staggered wave.
       const roll=leaf ? width*side**6*(1-T.MathUtils.smoothstep(x,.25,.76))*Math.sin(phase+3*x+.7*side) : 0
       // The centre glides almost straight. Most of the side-to-side motion
@@ -200,7 +204,7 @@ export function createSlugBody(variant:number,species:Species) {
   const rimPhases=[0,2*Math.PI/3,4*Math.PI/3]
   if (skirt) for (const phase of rimPhases) addPose(phase,'rim')
   const body = new T.Mesh(geometry, new T.MeshStandardMaterial({
-    ...createMantleSkin(variant,species), bumpScale:skirt ? .010 : .0045,
+    ...createMantleSkin(variant,species), bumpScale:skirt ? .92 : .16,
     roughness:surface ? .76 : leaf ? .98 : dancer ? .87 : .86, roughnessMap:mantleRoughness, side:T.DoubleSide,
   }))
   return {body,geometry,position,normal,rings,slices,chin,rhythm,skirt,surface,dancer,

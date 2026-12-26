@@ -12,6 +12,32 @@ export function pickVisible(picker:T.Raycaster,objects:T.Object3D[]) {
   return picker.intersectObjects(objects,true).find(hit=>isVisible(hit.object))
 }
 
+// A narrow mantle can be only a few pixels tall in the full tank. When
+// a finger misses, check the nearest projected sample with one extra ray.
+export function pickNearbySpecimen(tap:T.Vector2,camera:T.PerspectiveCamera,width:number,height:number,
+  specimens:readonly {slug:T.Group,viewSamples:()=>T.Vector3[]}[],objects:T.Object3D[]) {
+  let best=8**2
+  let nearest:T.Group|undefined
+  const projected=new T.Vector3(), target=new T.Vector3()
+  for (const {slug,viewSamples} of specimens) {
+    if (!isVisible(slug)) continue
+    for (const sample of viewSamples()) {
+      projected.copy(sample).project(camera)
+      if (Math.abs(projected.z)>1 || Math.abs(projected.x)>1 || Math.abs(projected.y)>1) continue
+      const dx=(projected.x-tap.x)*width/2, dy=(projected.y-tap.y)*height/2
+      const distance=dx*dx+dy*dy
+      if (distance>=best) continue
+      best=distance
+      nearest=slug
+      target.copy(sample)
+    }
+  }
+  if (!nearest) return null
+  const direction=target.sub(camera.position)
+  const ray=new T.Raycaster(camera.position,direction.clone().normalize(),0,direction.length())
+  return pickVisible(ray,objects.filter(object=>object!==nearest)) ? null : nearest
+}
+
 // The procedural meshes lay out adjacent triangles in strips (sand rows, mantle
 // rings and individual blades). Keep small runs together in a tree of bounds.
 function indexMesh(mesh:T.Mesh) {

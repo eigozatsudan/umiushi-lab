@@ -1,9 +1,9 @@
 import {EllipseCurve, MathUtils, Vector2, Vector3, type Group} from 'three'
 import {waveHeight} from './tankGlass.ts'
-import {waterLevel} from './tankDimensions.ts'
+import {footprintScale,waterLevel} from './tankDimensions.ts'
 
 // Twelve equal arc-length slots on this orbit leave clearance for the posed models at either end.
-const radiusX=3.7, radiusZ=1.99, surfaceScale=.44
+const radiusX=3.7*footprintScale, radiusZ=1.99*footprintScale, surfaceScale=.44
 const orbit=new EllipseCurve(0,0,radiusX,radiusZ)
 
 export function surfacePoint(progress:number, point:Vector2, inset=0) {
@@ -29,8 +29,9 @@ function rowing(start:number,time:number) {
 }
 
 function driftProgress(start:number,elapsed:number,stroke=rowing(start,elapsed)) {
-  const current=start+.007*elapsed+.012*Math.sin(elapsed*.08)+.003*Math.sin(elapsed*.23)
-  return (current+.002*Math.sin(4*Math.PI*current)+.00145*stroke.effort*Math.sin(stroke.phase))%1
+  // Progress is a fraction of the orbit. Preserve drift speed and stroke length in world units.
+  const current=start+(.007*elapsed+.012*Math.sin(elapsed*.08)+.003*Math.sin(elapsed*.23))/footprintScale
+  return (current+.002*Math.sin(4*Math.PI*current)+.00145*stroke.effort*Math.sin(stroke.phase)/footprintScale)%1
 }
 
 export function clearsJelly(x:number,z:number,prey:Vector3,scale:number) {

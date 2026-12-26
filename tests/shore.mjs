@@ -6,7 +6,7 @@ import {halfDepth,halfWidth,waterLevel} from '../src/tankDimensions.ts'
 
 const {surfaces,heightAt,centerRock,leftRock,rightRock,feedingObstacles}=createAquarium()
 const ray=new Raycaster(new Vector3(),new Vector3(0,-1,0))
-const tables=[[-1.63,-.23],[1.77,-.24],[-3.71,1.36],[3.03,2.33]]
+const tables=[[-1.63,-.23],[1.77,-.24],[-3.71,1.36],[3.03,2.33],[-4.50,-2.57],[-4.42,-1.91],[4.69,-2.38]]
 const colonies=heightAt.contactAt(...tables[0]).mesh
 for (const [x,z] of tables) {
   ray.ray.origin.set(x,waterLevel,z)

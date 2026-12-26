@@ -1,7 +1,7 @@
 import * as T from 'three'
 import {shadeSand} from './substrate'
 import {onTankTap} from './tankTap'
-import {pickVisible} from './sightLines'
+import {pickNearbySpecimen, pickVisible} from './sightLines'
 import type {CaptureObservation} from './observationJournal'
 import {createAquarium} from './aquarium'
 import {createSnail} from './snail'
@@ -83,14 +83,19 @@ export async function startScene(canvas: HTMLCanvasElement, compactLayout: Media
   canvas.after(ripple)
   const picker=new T.Raycaster()
   const scenery = [...aquarium.surfaces,aquarium.seaweed.group,snail.group,fish.group,manager.feeding.food]
-  onTankTap(canvas,(x,y)=>{
+  onTankTap(canvas,(x,y,pointerType)=>{
     const rect=canvas.getBoundingClientRect()
-    picker.setFromCamera(new T.Vector2((x-rect.left)/rect.width*2-1,1-(y-rect.top)/rect.height*2),camera)
-    const hit=pickVisible(picker,[...manager.roots,...scenery])
+    const tap=new T.Vector2((x-rect.left)/rect.width*2-1,1-(y-rect.top)/rect.height*2)
+    const objects=[...manager.roots,...scenery]
+    picker.setFromCamera(tap,camera)
+    const hit=pickVisible(picker,objects)
     if (manager.feeding.handleTap(hit)) return
     lighting.illuminate(picker.ray,waterBounds,hit)
     let root:T.Object3D|null=hit?.object ?? null
     while (root && root.parent!==scene && root!==fish.group) root=root.parent
+    if (pointerType==='touch' && view.mode==='overview' && (!root || root===tank)) {
+      root=pickNearbySpecimen(tap,camera,rect.width,rect.height,manager.specimens,objects)
+    }
     if (root===fish.group) {
       if (!reduced.matches) fish.startle(hit?.object)
     } else manager.tap(root)

@@ -9,6 +9,7 @@ import {createSightLines} from '../src/sightLines.ts'
 import {createSeaSlug} from '../src/seaSlug.ts'
 import {createSnail} from '../src/snail.ts'
 import {createSurfaceDrift} from '../src/surfaceDrift.ts'
+import {halfWidth,halfDepth,limitX,limitZ,waterLevel} from '../src/tankDimensions.ts'
 
 const aquarium=createAquarium()
 aquarium.tank.updateMatrixWorld(true)
@@ -58,7 +59,15 @@ assert(Math.abs(raisedOffset.length()-originalOffset.length())<1e-9)
 assert(Math.abs(Math.atan2(raisedOffset.x,raisedOffset.z)-Math.atan2(originalOffset.x,originalOffset.z))<1e-9)
 
 const {min,max}=new Box3().setFromObject(aquarium.tank)
-for (const aspect of [.8,1.1,496/330,2.1,3.5]) {
+// The sand and water end just inside the glass, even at the new corners.
+for (const mesh of [aquarium.floor,aquarium.waterSurface]) {
+  const bounds=new Box3().setFromObject(mesh)
+  assert(Math.abs(bounds.min.x+halfWidth)<1e-5 && Math.abs(bounds.max.x-halfWidth)<1e-5)
+  assert(Math.abs(bounds.min.z+halfDepth)<1e-5 && Math.abs(bounds.max.z-halfDepth)<1e-5)
+}
+assert(max.x>halfWidth && max.x<halfWidth+.02 && min.x<-halfWidth)
+assert(max.z>halfDepth && max.z<halfDepth+.02 && min.z<-halfDepth)
+for (const aspect of [390/844,.8,1.1,390/320,496/330,2.1,3.5]) {
   const camera=new PerspectiveCamera(35,aspect,.1,80)
   camera.position.copy(overview.target).addScaledVector(overview.direction,overview.distance(camera.fov,aspect))
   camera.lookAt(overview.target)
@@ -174,8 +183,8 @@ for (let i=0;i<=1500;i++) {
   snail.advance(i===0 ? 0 : .1)
   snailTrail.expandByObject(snail.group)
 }
-assert(snailTrail.min.x>=-4.49 && snailTrail.max.x<=4.49 &&
-  snailTrail.min.z>=-2.74 && snailTrail.max.z<=2.74,'Snail crosses the glass')
+assert(snailTrail.min.x>=-limitX && snailTrail.max.x<=limitX &&
+  snailTrail.min.z>=-limitZ && snailTrail.max.z<=limitZ,'Snail crosses the glass')
 
 // Check both routes against the full swaying canopy and each other.
 const crawler=new Group()
@@ -212,7 +221,8 @@ for (const [index,blades] of aquarium.seaweed.group.children.entries()) {
 }
 for (const plant of aquarium.seaweed.group.children) {
   const canopy=plant.geometry.boundingBox.clone().applyMatrix4(plant.matrixWorld)
-  assert(canopy.min.x>=-4.5 && canopy.max.x<=4.5 && canopy.min.z>=-2.75 && canopy.max.z<=2.75,
+  assert(canopy.max.y<waterLevel,'Swaying blades on the reef extend above the water')
+  assert(canopy.min.x>=-halfWidth && canopy.max.x<=halfWidth && canopy.min.z>=-halfDepth && canopy.max.z<=halfDepth,
     'Swaying blades extend beyond the glass')
 }
 for (let i=0;i<24;i++) {

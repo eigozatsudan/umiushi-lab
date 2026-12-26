@@ -2,9 +2,8 @@ import * as T from 'three'
 
 export function createSandTrails(floor:T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>) {
   const bounds=new T.Box3().setFromObject(floor)
-  const density=64 // mask texels per world unit
-  const width=Math.ceil((bounds.max.x-bounds.min.x)*density)
-  const depth=Math.ceil((bounds.max.z-bounds.min.z)*density)
+  const width=576, density=width/(bounds.max.x-bounds.min.x)
+  const depth=Math.round((bounds.max.z-bounds.min.z)*density)
   const pixels=new Uint8Array(width*depth)
   const map=new T.DataTexture(pixels,width,depth,T.RedFormat)
   map.minFilter=map.magFilter=T.LinearFilter

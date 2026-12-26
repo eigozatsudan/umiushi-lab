@@ -56,7 +56,7 @@ export function observationDistance(corners:T.Vector3[], direction:T.Vector3, fo
 
 export function createOverviewFraming(tank:T.Group) {
   const target=new T.Vector3(0,1,0)
-  const direction=new T.Vector3(.32,.34,1).normalize()
+  const direction=new T.Vector3(.19,.39,1).normalize()
   const {min,max}=new T.Box3().setFromObject(tank)
   const corners:T.Vector3[]=[]
   for (const x of [min.x,max.x]) for (const y of [min.y,max.y]) for (const z of [min.z,max.z]) {

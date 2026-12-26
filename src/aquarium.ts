@@ -1,4 +1,4 @@
-import {halfWidth,halfDepth,waterLevel} from './tankDimensions.ts'
+import {footprintScale,halfWidth,halfDepth,waterLevel} from './tankDimensions.ts'
 import * as T from 'three'
 import {Reflector} from 'three/addons/objects/Reflector.js'
 import {createSubstrate} from './substrate.ts'
@@ -102,11 +102,18 @@ function createWaterSurface(glass:ReturnType<typeof createGlass>, swimmers:T.Gro
             *smoothstep(.04,.15,abs(wall.x+6.))*(1.-smoothstep(3.95,4.28,wall.y))
             *smoothstep(2.7,3.4,wall.y);
           float gleam = smoothstep(.976,.999,dot(reflection,normalize(vec3(-.57,.18,-1.))));
-          float shine = min(1.,.66*pane+.62*gleam+.33*glint+.33*sky+.78*meniscus);
+          float shine = min(1.,.52*pane+.51*gleam+.33*glint+.28*sky+.78*meniscus);
           vec3 reflected = mix(vec3(.018,.087,.103),tint,.17+.83*shine);
           gl_FragColor.rgb = reflected+tint*(.38*gleam+.36*pane+.34*min(crests,1.));
-          gl_FragColor.a = min(.90,(.035+.55*grazing+.44*shine)*(1.-.82*clearView)
+          gl_FragColor.a = min(.72,(.026+.39*grazing+.33*shine)*(1.-.88*clearView)
             +.33*meniscus+.32*min(crests,1.));
+          if (nightGlass>.5) {
+            // Break the moon's reflection into silver flecks on the existing waves.
+            float moon = smoothstep(.988,.9995,dot(reflection,normalize(vec3(-.48,.26,-1.))));
+            float glitter = moon*smoothstep(-.6,1.3,ripple+.53*crossWave+.33*capillary);
+            gl_FragColor.rgb += vec3(.41,.78,1.)*glitter*(1.-clearView);
+            gl_FragColor.a += .45*glitter*(1.-clearView)*(1.-gl_FragColor.a);
+          }
         }
         if (waterlineView>.5 && viewDir.y<0.0) {
           float sparkle = smoothstep(.84,1.63,ripple+crossWave*.64+.24*capillary);
@@ -183,14 +190,15 @@ export function createAquarium(swimmers:T.Group[] = []) {
   function setWaterlineView(active:boolean) {
     waterlineView.value=active ? 1 : 0
   }
-  const coords=Array.from({length:900},(_,i)=>i%3===1?.13+random()*3.1:(random()-.5)*(i%3===0?8.6:5.2))
+  const coords=Array.from({length:900},(_,i)=>i%3===1?.13+random()*3.1:
+    (2*random()-1)*(i%3===0 ? halfWidth-.2 : halfDepth-.15))
   const dust=new T.BufferGeometry()
   dust.setAttribute('position',new T.Float32BufferAttribute(coords,3))
   const particles=new T.Points(dust,new T.ShaderMaterial({
     transparent:true,depthWrite:false,uniforms:{pixelRatio:{value:1},phase,nightGlass},
     vertexShader:`
       uniform float pixelRatio, phase, nightGlass;
-      varying float opacity, bubble;
+      varying float opacity, bubble, glow;
       void main() {
         float seed = fract(float(gl_VertexID)*.618034);
         float t = phase*(.54+.52*seed)+dot(position,vec3(1.,2.,.8));
@@ -200,7 +208,7 @@ export function createAquarium(swimmers:T.Group[] = []) {
         float lift = fract(seed*17.+phase*(.09+.07*seed));
         if (bubble>.5) {
           // Small, staggered releases beside the two rear beds.
-          location.xz = mix(vec2(-3.36,-1.91),vec2(3.48,-2.11),step(.5,seed))
+          location.xz = ${footprintScale}*mix(vec2(-3.36,-1.91),vec2(3.48,-2.11),step(.5,seed))
             + current.xz + (.06+.21*lift)*vec2(sin(189.*seed),cos(139.*seed));
           location.y = .36+2.98*lift;
         }
@@ -210,19 +218,34 @@ export function createAquarium(swimmers:T.Group[] = []) {
           *(1.-.52*nightGlass)*smoothstep(.45,2.4,depth);
         float size = 10.+16.*seed+bubble*(35.+52.*fract(229.*seed));
         gl_PointSize = pixelRatio*clamp(size/max(depth,.1),1.2,4.2+9.*bubble);
+        // A fraction of the drifting particles light up in slow, staggered
+        // pulses. The shared wave clock also pauses them for reduced motion.
+        glow = -1.;
+        if (nightGlass>.5 && bubble<.5 && seed>.55) {
+          float pulse = .5+.5*sin(t*2.6+8.*seed);
+          glow = (.11+.89*pulse*pulse)*smoothstep(1.1,4.,depth);
+          gl_PointSize = pixelRatio*clamp((120.+100.*glow)/max(depth,.1),6.,16.);
+        }
         gl_Position = projectionMatrix*eye;
       }
     `,
     fragmentShader:`
-      varying float opacity, bubble;
+      varying float opacity, bubble, glow;
       void main() {
         float radius = length(gl_PointCoord-.5);
-        float highlight = 1.-smoothstep(.03,.18,length(gl_PointCoord-vec2(.34,.27)));
-        float rim = .76*smoothstep(.22,.41,radius)+highlight;
-        float crescent = smoothstep(.58,.86,gl_PointCoord.y);
-        vec3 film = mix(vec3(.025,.19,.28),vec3(.94,1.,1.),min(1.,.35+highlight+crescent));
-        gl_FragColor = vec4(mix(vec3(.82,.96,1.),film,bubble),
-          opacity*mix(1.,rim,bubble)*(1.0-smoothstep(.35*bubble+.10,.50,radius)));
+        if (glow>=0.) {
+          float core = 1.-smoothstep(.035,.115,radius);
+          float halo = 1.-smoothstep(0.,.5,radius);
+          vec3 light = mix(vec3(.012,.65,1.),vec3(.68,1.,1.),core);
+          gl_FragColor = vec4(light,glow*(.65*core+.36*halo*halo));
+        } else {
+          float highlight = 1.-smoothstep(.03,.18,length(gl_PointCoord-vec2(.34,.27)));
+          float rim = .76*smoothstep(.22,.41,radius)+highlight;
+          float crescent = smoothstep(.58,.86,gl_PointCoord.y);
+          vec3 film = mix(vec3(.025,.19,.28),vec3(.94,1.,1.),min(1.,.35+highlight+crescent));
+          gl_FragColor = vec4(mix(vec3(.82,.96,1.),film,bubble),
+            opacity*mix(1.,rim,bubble)*(1.0-smoothstep(.35*bubble+.10,.50,radius)));
+        }
         #include <colorspace_fragment>
       }
     `,

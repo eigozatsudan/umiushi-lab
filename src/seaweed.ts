@@ -12,20 +12,20 @@ type Frond = keyof typeof pigments
 // Root X/Z, height, form and horizontal spread. Narrow ribbon beds occupy
 // the strip between the back glass and the animals' circuit.
 export const seaweedBeds:[number,number,number,Frond,number,number][] = [
-  [-3.92,-1.38,1.60,'kelp',.92,1],[-1.88,-2.36,1.32,'red',.85,.7],
+  [-5.38,-1.61,1.60,'kelp',.75,.72],[-1.88,-2.36,1.32,'red',.85,.7],
   [3.54,-2.42,1.94,'kelp',.90,.49],[4.23,-1.20,.82,'red',.64,.79],
-  [-3.88,.74,.96,'kelp',1,1],[1.36,-.58,1.26,'amber',1,1],
-  [-3.75,-2.02,1.95,'kelp',1,1],
-  [-1.28,-2.49,1.62,'ribbon',1,.30],[2.56,-2.59,2.25,'ribbon',.73,.14],
-  [4.13,-2.42,1.02,'ribbon',.55,.45],[-3.50,-2.42,1.18,'red',.85,.55],
+  [-5.04,.96,.96,'kelp',1,1],[1.36,-.58,1.26,'amber',1,1],
+  [-3.62,-2.01,1.95,'kelp',1,1],
+  [-1.28,-3.07,1.62,'ribbon',1,.46],[2.56,-3.10,2.25,'ribbon',.73,.38],
+  [5.22,-3.06,1.02,'ribbon',.55,.45],[-5.30,-2.87,1.28,'red',.75,.55],
   // Stagger the taller plants behind the rocks, keeping the middle open.
-  [-2.98,-2.37,1.36,'amber',.82,.44],[-.87,-2.48,.92,'kelp',1.14,.50],
-  [.78,-2.54,1.45,'kelp',.88,.30],[1.18,-2.58,1.02,'red',.91,.32],
-  [4.24,-.12,1.58,'ribbon',.28,.54],[4.15,.45,1.05,'kelp',.65,1],
+  [-2.42,-3.03,1.36,'amber',.82,.58],[-.87,-2.48,.92,'kelp',1.14,.50],
+  [.78,-3.14,1.45,'kelp',.88,.44],[1.18,-2.58,1.02,'red',.91,.32],
+  [5.31,-.16,1.58,'ribbon',.55,.75],[5.14,.66,1.05,'kelp',.85,1],
   // Low clusters frame the front corners without screening the feeding rocks.
-  [-4.13,1.72,.72,'amber',.84,.92],[-3.61,1.94,.53,'red',1.15,1],
-  [-3.19,2.11,.57,'kelp',1.15,1],[4.02,1.62,.74,'red',1,1],
-  [3.62,2.03,.52,'ribbon',1,.92],
+  [-5.12,2.26,.72,'amber',.84,.92],[-4.61,2.62,.53,'red',1.15,1],
+  [-3.19,2.11,.57,'kelp',1.15,1],[5.03,2.12,.74,'red',1,1],
+  [4.43,2.63,.52,'ribbon',1,.92],
 ]
 
 function bladeTexture() {
@@ -36,13 +36,13 @@ function bladeTexture() {
     for (let x=0; x<width; x++) {
       const side = x/(width-1)*2-1
       const rib = Math.exp(-side*side*390)
-      const fibres = Math.sin(134*side+3*Math.sin(10*t+side))
+      const fibres = Math.sin(83*side+3*Math.sin(10*t+side))
       const fleck = Math.sin(53*t+5*side)*Math.sin(21*side-16*t)
       const vein = Math.abs(Math.sin(55*t-4*Math.abs(side)+.62*Math.sin(21*t+side)))
       const branching = (1-T.MathUtils.smoothstep(vein,.03,.26))*(1-Math.abs(side))
       const edge = T.MathUtils.smoothstep(Math.abs(side),.81,1)
       const spores = smoothCluster(side,t)
-      const tone = 202+38*rib+10*fibres+14*fleck+23*branching+42*edge
+      const tone = 202+38*rib+7*fibres+14*fleck+23*branching+32*edge
       const i = 4*(y*width+x)
       pixels[i] = tone+12*rib+12*edge+39*spores
       pixels[i+1] = tone-60*spores
@@ -97,33 +97,39 @@ function createClump(height:number, form:Frond, spreadX:number, spreadZ:number,
     const phase = young ? angle : random()*2*Math.PI
     const twist = young ? 1.4*Math.sin(angle) : (random()-.5)*1.9
     const tint = young ? .19 : random()*.25
+    const wear=young ? 0 : T.MathUtils.smoothstep(Math.cos(phase),-.2,.95)
+    const droop=(ribbon ? .065 : .115)*(.72+.28*Math.sin(phase))
     const rows = young ? 12 : branched ? 9 : 38, cols = 6
     const start = positions.length/3
     for (let row=0; row<=rows; row++) {
       const t = row/rows
       const arc = reach*(.25*t+.75*t*t)
-      const rise = young ? Math.sin(1.95*t) : t
+      // The last third bends out of the plane of the blade. Ease the folds
+      // into the tip so the low-detail silhouette follows the same curve.
+      const tip=Math.max(0,(t-.68)/.32)**2
+      const rise = young ? Math.sin(1.95*t) : t-droop*tip
       const wobble = length*(ribbon ? .14 : .085)*t*Math.sin((ribbon ? 7 : 5)*t+phase)
       const cx = base.x+Math.cos(angle)*arc-Math.sin(angle)*wobble
       const cz = base.z+Math.sin(angle)*arc+Math.cos(angle)*wobble
-      const yaw = angle+twist*t+.28*Math.sin(5*t+phase)
+      const yaw = angle+twist*(t+.68*tip)+.28*Math.sin(5*t+phase)
       const taper = Math.sin(Math.PI*t**(ribbon ? .8 : 1.24))
-      const spread = width*(.045+.955*taper**(ribbon ? .38 : .57))
+      const spread = width*(.025+.975*taper**(ribbon ? .44 : .62))*(1-.26*tip)
       for (let col=0; col<=cols; col++) {
         const side = 2*col/cols-1
-        const ripple = Math.sin((young ? 8 : 24)*t+phase+side*1.8)
-        const frill = Math.sin((young ? 14 : 47)*t+phase+3*side)
-        const lobes = form==='red' ? .34*Math.sin(18*t+phase) : .09*frill
+        const ripple = (1-.65*tip)*Math.sin((young || branched ? 8 : 19)*t+phase+side*1.8)
+        const frill = (1-tip)*Math.sin((young || branched ? 14 : 36)*t+phase+3*side)
+        const lobes = form==='red' ? .31*Math.sin(18*t+phase) : .055*frill
         const notch = Math.max(0,Math.sin(57*t+phase*8))**8*Math.max(0,Math.sin(phase+side*2+t*6))
-        const span = side*spread*(1+.14*ripple+lobes-.27*notch*side**4)
-        const fold = spread*(.27*(1-side*side)+.085*(col===3 ? 1 : 0)+side*side*(.36*ripple+.20*frill))
+        const span = side*spread*(1+.11*ripple+lobes-.18*notch*side**4)
+        const fold = spread*(.27*(1-side*side)+.085*(col===3 ? 1 : 0)+side*side*(.31*ripple+.13*frill))
         positions.push(cx-Math.sin(yaw)*span+Math.cos(yaw)*fold,
           base.y+length*rise+.18*span*Math.sin(yaw-angle),cz+Math.cos(yaw)*span+Math.sin(yaw)*fold)
-        const tip = .06+tint+.47*t+.25*Math.abs(side)**3+.06*ripple
-        pigment.copy(dark).lerp(light,tip).multiplyScalar(.52+.56*T.MathUtils.smoothstep(t,0,.42))
-        const age=young ? 0 : T.MathUtils.smoothstep(t,.67,1)*tint*1.9
-        pigment.r+=age*.35
-        pigment.g*=1-age*.42
+        const tone = .04+tint+.52*t+.21*Math.abs(side)**3+.06*ripple
+        pigment.copy(dark).lerp(light,tone).multiplyScalar(.52+.56*T.MathUtils.smoothstep(t,0,.42))
+        const age=wear*T.MathUtils.smoothstep(t+.055*ripple,.61,1)
+        pigment.r+=age*.24
+        pigment.g*=1-age*.57
+        pigment.b*=1-age*.68
         colors.push(pigment.r,pigment.g,pigment.b)
         uvs.push(col/cols,t)
         if (row<rows && col<cols) {
@@ -218,7 +224,9 @@ function createClump(height:number, form:Frond, spreadX:number, spreadZ:number,
     const bent = rest.clone()
     for (let i=0; i<rest.count; i++) {
       const t = rest.getY(i)/height, x = rest.getX(i), z = rest.getZ(i)
-      const wave = phase-(ribbon ? 4.2 : 2.7)*t+1.25*x+.95*z
+      // Lag the free ends without separating any branches from their stipe.
+      const tipLag=branched ? 0 : .78*T.MathUtils.smoothstep(uvs[2*i+1],.58,1)
+      const wave = phase-(ribbon ? 4.2 : 2.7)*t+1.25*x+.95*z-tipLag
       const sway = height*.105*t*t
       bent.setXYZ(i,x+spreadX*sway*Math.sin(wave),rest.getY(i)-.16*sway*Math.cos(wave),z+.52*spreadZ*sway*Math.sin(wave+.8))
     }
@@ -272,9 +280,11 @@ export function createSeaweed(surfaceAt:(x:number,z:number)=>number, random: () 
           vec3 coatNormal, PhysicalMaterial blade, inout ReflectedLight result) {
         RE_Direct_Physical(light,position,normal,viewDir,coatNormal,blade,result);
         float across = abs(2.0*vMapUv.x-1.0);
-        float thin = smoothstep(.12,.85,across)*(.28+.72*smoothstep(.15,.93,vMapUv.y));
-        float backlight = max(0.0,-dot(normal,light.direction));
-        result.directDiffuse += light.color*blade.diffuseColor*vec3(1.0,.92,.53)*(.14+.8*thin)*backlight;
+        float tip = smoothstep(.52,1.0,vMapUv.y);
+        float thin = mix(smoothstep(.09,.93,across),1.0,.76*tip);
+        float backlight = saturate(.16-.84*dot(normal,light.direction));
+        vec3 through = mix(blade.diffuseColor,sqrt(blade.diffuseColor),.28*thin);
+        result.directDiffuse += light.color*through*vec3(1.0,.95,.62)*(.09+.74*thin)*backlight;
       }
       #undef RE_Direct
       #define RE_Direct lightBlade

@@ -2,6 +2,7 @@ import * as T from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {seaweedBeds} from './seaweed.ts'
 import {createShoreLife} from './shoreLife.ts'
+import {halfWidth,halfDepth} from './tankDimensions.ts'
 
 const smooth = T.MathUtils.smoothstep
 const lerp = T.MathUtils.lerp
@@ -81,21 +82,25 @@ function reliefMaterial(rock: boolean) {
       const band = 22*(py+.19*px+.16*pz)+large*4+patch*.9+.36*chips
       const seam = Math.abs(Math.sin(band))
       const vein = (1-smooth(seam,.035,.19))*smooth(large,.36,.70)
-      const fissure = (1-smooth(seam,.04,.28))*(1-smooth(large,.27,.49))
+      // Short cross fractures meet the softer bedding planes. Warp them
+      // with the same 3D minerals on either side of the texture seam.
+      const joint = Math.abs(Math.sin(7*px-3*py+5*pz+3*large+patch+.17*chips))
+      const split = (1-smooth(joint,.02,.13))*smooth(patch,.26,.68)
+      const fissure = Math.max(split,(1-smooth(seam,.04,.28))*(1-smooth(large,.27,.49)))
       const pit = (1-smooth(.7*chips+.3*pores,.13,.38))*(.5+.5*patch)
-      // Rose coralline crusts have a chalky growing edge; olive films settle
-      // in darker patches. Use the same masks in the relief and colour maps.
+      // Thin, broken coralline growth follows the pores in the rock. Leave
+      // the cracks exposed and fade into an olive film on the darker faces.
       const growth = .44*large+.28*patch+.18*chips+.10*pores
-      const crust = smooth(growth,.605,.66)
-      const rim = smooth(growth,.59,.62)*(1-smooth(growth,.62,.66))
-      const moss = 1-smooth(growth,.32,.49)
-      const strata = 61*(large-.5)+58*(patch-.5)+43*(chips-.5)+39*(pores-.5)+30*(grit-.5)
-        +17*Math.cos(band)+60*vein-88*fissure-90*pit+44*rim
-      r = 165+strata+52*crust-25*moss
-      g = 157+strata-74*crust+3*moss
-      b = 151+strata-31*crust-65*moss
-      depth = 126+52*(patch-.5)+72*(chips-.5)+54*(pores-.5)+22*(grit-.5)
-        -81*pit-50*fissure+18*vein+34*crust+14*rim
+      const crust = smooth(growth,.53,.73)*(.32+.68*pores)*(1-.85*fissure)
+      const rim = (1-smooth(Math.abs(growth-.615),.005,.053))*chips
+      const moss = 1-smooth(growth,.30,.54)
+      const strata = 52*(large-.5)+57*(patch-.5)+64*(chips-.5)+54*(pores-.5)+39*(grit-.5)
+        +14*Math.cos(band)+44*vein-80*fissure-82*pit+17*rim
+      r = 160+strata+42*crust-28*moss
+      g = 159+strata-66*crust-4*moss
+      b = 149+strata-21*crust-46*moss
+      depth = 132+51*(patch-.5)+73*(chips-.5)+67*(pores-.5)+30*(grit-.5)
+        -78*pit-78*fissure+16*vein+21*crust+9*rim
     } else {
       const large = noise(u,v,5), patch = noise(u,v,19)
       // Offset grains within cells, with occasional pale shell or dark mineral chips.
@@ -108,9 +113,9 @@ function reliefMaterial(rock: boolean) {
       const grain = 1-smooth(radius,.5+.28*coarse,.90+.46*coarse)
       const tone = 29*(large-.5)+21*(patch-.5)+(28+32*coarse)*(grit-.5)
       const mineral = seed<.29 ? -115 : seed>.73 ? 60 : -38
-      r = 207+tone+grain*mineral
-      g = 188+tone+grain*mineral
-      b = 166+tone+grain*(mineral+(seed>.84 ? 12 : 0))
+      r = 232+tone+grain*mineral
+      g = 218+tone+grain*mineral
+      b = 188+tone+grain*(mineral+(seed>.84 ? 12 : 0))
       depth = 104+(38+59*coarse)*grain+34*(grit-.5)+18*(patch-.5)
     }
     rgb[4*i] = r
@@ -145,7 +150,9 @@ function stoneShape(seed: number, pebble: boolean) {
     const x=pos.getX(i), y=pos.getY(i), z=pos.getZ(i)
     // Shift the shared mineral map without splitting the seam or either pole.
     const v=uv.getY(i)
-    uv.setXY(i,uv.getX(i)+seed*.381,v+.14*Math.sin(phase)*Math.sin(v*Math.PI))
+    // Give the broad, exposed crowns more of the available texture.
+    const shift = pebble ? .14*Math.sin(phase) : -.12
+    uv.setXY(i,uv.getX(i)+seed*.381,v+shift*Math.sin(v*Math.PI))
     const lobe = Math.sin(3.1*x+1.8*z+phase)*Math.cos(3.6*z-2*y)+.5*Math.sin(6.5*y+2*x+phase)
     const band = 7*y+1.3*x-.72*z+.26*Math.sin(5*z+phase)
     const seam = (1-smooth(Math.abs(Math.sin(band+phase)),.04,.26))*smooth(1-y,0,.55)
@@ -209,12 +216,18 @@ const ledges=[
   [3.05,2.31,.54,.28,.18,-.07],[2.63,2.44,.32,.18,.13,.05],
   [-.55,1.91,.49,.35,.18,.13],[.04,2.19,.43,.29,.15,-.14],
   [.68,2.11,.41,.32,.26,-.14],[.98,2.21,.24,.19,.14,-.15],
+  // A broken ridge at the back leaves a low, open channel in the middle.
+  [-4.61,-2.66,.94,.72,1.85,-.17],[-4.53,-1.98,.68,.59,1.26,.13],
+  [-5.17,-2.05,.53,.78,.78,-.23],[-4.34,-1.22,.66,.55,.61,-.18],
+  [-3.51,-2.93,1.01,.53,1.24,-.14],[-2.27,-2.96,.92,.49,.81,-.17],
+  [4.48,-2.73,.88,.71,1.35,.18],[4.77,-2.05,.70,.62,.91,.16],
+  [5.1,-1.22,.46,.79,.48,-.16],[3.54,-2.99,.89,.46,.62,-.11],
 ]
 
 function shoreRocks() {
   const positions:number[]=[], colors:number[]=[], uvs:number[]=[], indices:number[]=[]
   const slate=new T.Color(0x94a6ae), tan=new T.Color(0xe2b590), tint=new T.Color()
-  const columns=28
+  const columns=22
   // Inset layers leave small dark recesses beneath the sunlit rims.
   const layers=[[.94,-.22],[1,.19],[.86,.29],[.94,.34],[.89,.54],[.73,.62],
     [.84,.68],[.78,.86],[.59,.95],[.30,.98],[0,1]]
@@ -237,7 +250,8 @@ function shoreRocks() {
         colors.push(tint.r,tint.g,tint.b)
         if (j===columns || row===layers.length-1) continue
         const k=base+row*(columns+1)+j, next=k+columns+1
-        indices.push(k,next,k+1,k+1,next,next+1)
+        indices.push(k,next,k+1)
+        if (row<layers.length-2) indices.push(k+1,next,next+1)
       }
     }
   }
@@ -277,7 +291,7 @@ function shingle(sites:T.Vector3[]) {
 }
 
 function sandBed(rocks:T.Mesh[]) {
-  const geo = new T.BoxGeometry(9,.32,5.5,80,8,50)
+  const geo = new T.BoxGeometry(2*halfWidth,.32,2*halfDepth,80,8,50)
   const pos = geo.getAttribute('position'), normals = geo.getAttribute('normal'), uv = geo.getAttribute('uv')
   const colors:number[] = []
   const sites:T.Vector3[]=[], deposits:T.Vector3[]=[]
@@ -290,6 +304,12 @@ function sandBed(rocks:T.Mesh[]) {
     const wave = Math.sin(phase)
     const patch = noise((x+5)/9,(z+3)/6,5)
     let rise = .036+.022*wave+.028*(patch-.5)
+    // Ripples collect on the exposed sand in front of the reef. Their lee
+    // faces are steeper and darker than their gently sloping crests.
+    const shoal=smooth(z,2.05,2.85)*(.55+.45*patch)
+    const driftPhase=10.4*z+1.7*x+1.2*Math.sin(1.65*x+.8*z)+2*patch
+    const driftWave=Math.sin(driftPhase)+.24*Math.sin(2*driftPhase)
+    rise+=shoal*(.055+.036*driftWave)
     let contact = 0, buried=false
     for (const [rootX,rootZ] of seaweedBeds) {
       const dx=(x-rootX+.06)/.36, dz=(z-rootZ)/.24
@@ -304,7 +324,8 @@ function sandBed(rocks:T.Mesh[]) {
       const dx=x-bed.x, dz=z-bed.z
       const distance = Math.hypot((dx*bed.cos-dz*bed.sin)/bed.w,(dx*bed.sin+dz*bed.cos)/bed.d)
       contact = Math.max(contact,1-smooth(distance,.84,1.24))
-      if (distance<.78) buried=true
+      // Keep loose shingle off the sloped feeding surfaces at the rock edges.
+      if (distance<(bed.w>.4 ? 1 : .78)) buried=true
       if (bed.w>.4) {
         const lee=smooth(x-bed.x,-1,.7)
         rise+=(.012+.037*lee)*Math.exp(-((distance-1.04)**2)*17)*(.4+.9*patch)
@@ -313,7 +334,7 @@ function sandBed(rocks:T.Mesh[]) {
         rise+=.12*bed.w*(1-smooth(distance,.66,1.75))*(.6+.4*Math.sin(9*x+6*z))
       }
     }
-    const wall=Math.min(4.5-Math.abs(x),2.75-Math.abs(z))
+    const wall=Math.min(halfWidth-Math.abs(x),halfDepth-Math.abs(z))
     if (y>.15) pos.setY(i,y+rise)
     if (normals.getY(i)>.5 && wall>.17 && !buried) {
       const drift=noise(x/9,z/6,16)
@@ -325,7 +346,7 @@ function sandBed(rocks:T.Mesh[]) {
       }
     }
     const ripple = Math.sin(phase*2+.55*Math.sin(x*3+z*2)+patch*2)
-    const ridge = (.065*wave+.115*ripple-.048*ripple*ripple)*(.35+.92*patch)
+    const ridge = (.065*wave+.115*ripple-.048*ripple*ripple)*(.35+.92*patch)+shoal*.15*driftWave
     // The exposed sand section shows fine layers of darker, compacted sediment.
     const layer = Math.sin(56*y+3*patch+.8*wave)
     const section = .44+.30*smooth(y,-.16,.15)+.105*layer+.17*(patch-.5)
@@ -344,7 +365,8 @@ function sandBed(rocks:T.Mesh[]) {
 // around each patch of sand once, including the gaps between small pebbles.
 export function shadeSand(floor:T.Mesh<T.BoxGeometry,T.MeshStandardMaterial>,heightAt:(x:number,z:number)=>number) {
   const {width,depth}=floor.geometry.parameters
-  const density=48, cols=width*density, rows=depth*density
+  // Keep the bake cost fixed and sample at the centre of each texel.
+  const cols=432, density=cols/width, rows=Math.round(depth*density)
   const shade=new Uint8Array(cols*rows)
   const heights=new Float32Array(shade.length)
   for (let row=0;row<rows;row++) for (let col=0;col<cols;col++) {
@@ -389,8 +411,8 @@ export function shadeSand(floor:T.Mesh<T.BoxGeometry,T.MeshStandardMaterial>,hei
 // Fluted valves half buried in the sand. Their ridges catch light at low
 // angles, where the smaller shell fragments in the sand texture flatten out.
 function shellFragments(floor:T.Mesh) {
-  const sites=[[-2.68,1.89,.16,.34],[-2.56,1.91,.09,2.1],[-.43,2.13,.12,4.1],
-    [1.49,2.08,.15,-.73],[2.92,1.66,.14,1.9],[2.84,1.78,.08,1.1]]
+  const sites=[[-2.68,2.81,.19,.34],[-2.50,2.87,.11,2.1],[-.73,2.52,.14,4.1],
+    [1.49,2.65,.18,-.73],[3.76,2.94,.15,1.9],[3.63,2.98,.09,1.1]]
   const ray=new T.Raycaster(undefined,new T.Vector3(0,-1,0))
   floor.updateMatrixWorld()
   return sites.map(([x,z,size,yaw],index)=>{
@@ -448,7 +470,7 @@ export function createSubstrate(random: () => number) {
   const pebbles = [0,1,2,3].map(seed=>stoneShape(seed,true))
   for (let i=0; i<44; i++) {
     const r = .045+random()*.18
-    const x=random()*8.6-4.3, z=random()*5.2-2.6
+    const x=(2*random()-1)*(halfWidth-.32), z=(2*random()-1)*(halfDepth-.24)
     const burial=.12+.52*hash(i,27)
     const mesh=rock(pebbles[i%pebbles.length],x,z,.036+r*(.32-burial),r*1.4,r*.63,r)
     mesh.rotation.z=.32*(hash(i,31)-.5)

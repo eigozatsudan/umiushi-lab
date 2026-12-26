@@ -1,5 +1,6 @@
 import {MathUtils, Vector3} from 'three'
 import type {Group, Object3D} from 'three'
+import {footprintScale} from './tankDimensions.ts'
 
 const {clamp,damp,smoothstep}=MathUtils
 export type Resident={kind:string,slug:Group}
@@ -7,7 +8,8 @@ export type Resident={kind:string,slug:Group}
 // Inward XZ normals and offsets for the open water. The diagonal cuts
 // across the tall kelp at the back left, leaving room for a trailing tail.
 const boundaries=[
-  [1,0,3.76],[-1,0,3.76],[0,1,1.5],[0,-1,1.94],[1,1,3.85],
+  [1,0,3.76*footprintScale],[-1,0,3.76*footprintScale],
+  [0,1,1.5*footprintScale],[0,-1,1.94*footprintScale],[1,1,3.85],
 ]
 
 // Leave room for the raised mantle and gills before the fish's nose passes
@@ -40,14 +42,14 @@ export function createSchoolMotion(fish:Group[],random:()=>number) {
   function regroup() {
     if (Math.abs(center)>1.9 || random()<.32) direction*=-1
     const next=clamp(center+direction*(2.1+random()*3.6),-2.43,2.43)
-    leg=1.4+Math.abs(next-center)*1.15+random()*1.2
+    leg=1.4+Math.abs(next-center)*footprintScale*1.15+random()*1.2
     center=next
     const depth=random()*1.3-.41, angle=random()*2*Math.PI
     const spread=.85+random()*.48
     for (const [i,s] of swimmers.entries()) {
       const a=angle+i*2*Math.PI/3
-      const x=center+spread*Math.cos(a)
-      const z=clamp(depth+spread*Math.sin(a),Math.max(-1.27,-3.6-x),1.66)
+      const x=(center+spread*Math.cos(a))*footprintScale
+      const z=clamp((depth+spread*Math.sin(a))*footprintScale,Math.max(-1.27*footprintScale,-3.6-x),1.66*footprintScale)
       s.goal.set(x,1.98+.62*random(),z)
       s.cruise=.71+random()*.46
       s.wait=.06+random()*.73

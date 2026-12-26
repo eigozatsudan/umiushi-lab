@@ -1,8 +1,8 @@
 export const lightingPresets = {
   day: {
-    sky:0xbdefff, ground:0x75a6b6, ambient:1.12, sun:0xfff8e9, sunIntensity:1.12,
-    waterLight:0xeafffc, waterIntensity:180, caustics:.91, fog:0x268da0, density:.021, water:0xbcefea, room:0xbcb5a6,
-    shallow:0x35cbd7, deep:0x023666,
+    sky:0xc4f6ff, ground:0x79b1bd, ambient:1.12, sun:0xfff8e9, sunIntensity:1.26,
+    waterLight:0xeafffc, waterIntensity:204, caustics:1.06, fog:0x1394af, density:.018, water:0xabece4, room:0xbcb5a6,
+    shallow:0x26dbc3, deep:0x024888,
     horizon:['#a9d1e2','#f6e5bc'], hills:['#a4b6ae','#718f84'],
     lamp:0xffedcd, lampIntensity:25, shade:.06,
   },
@@ -14,10 +14,10 @@ export const lightingPresets = {
     lamp:0xffbc87, lampIntensity:16, shade:.10,
   },
   night: {
-    sky:0x9bbdee, ground:0x58637c, ambient:.72, sun:0xbfdaff, sunIntensity:.86,
-    waterLight:0x83d6ff, waterIntensity:127, caustics:0, fog:0x193552, density:.036, water:0x67899c, room:0x354454,
-    shallow:0x236899, deep:0x03132b,
-    horizon:['#293b5c','#67738b'], hills:['#404f64','#2a3848'],
+    sky:0x84aefa, ground:0x474f85, ambient:.63, sun:0x91bdff, sunIntensity:.92,
+    waterLight:0x65d6ff, waterIntensity:176, caustics:.62, fog:0x154779, density:.031, water:0x79bce4, room:0x172b46,
+    shallow:0x13558f, deep:0x020d2b,
+    horizon:['#071331','#405c92'], hills:['#233864','#142441'],
     lamp:0xffb477, lampIntensity:2.8, shade:.42,
   },
 }

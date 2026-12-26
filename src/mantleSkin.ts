@@ -55,7 +55,7 @@ function granules(variant:number) {
   const random=seededRandom(1741+Math.imul(variant,2654435761))
   for (let group=0;group<165;group++) {
     const u=.16+.76*random(), v=(random()-.5)*.405
-    const size=1.7+2.3*random()
+    const size=1.9+2.6*random()
     const count=1+Math.floor(4*random())
     for (let i=0;i<count;i++) {
       const angle=2*Math.PI*random(), orbit=i ? size*(1.3+1.75*random()) : 0
@@ -65,7 +65,7 @@ function granules(variant:number) {
         const r2=((x-cx)/rx)**2+((y-cy)/ry)**2
         if (r2>=1) continue
         const j=((y+height)%height)*width+x
-        field[j]=Math.max(field[j],(1-r2)**2)
+        field[j]=Math.max(field[j],(1-r2)**1.5)
       }
     }
   }
@@ -116,7 +116,7 @@ function roughnessStrip() {
     const angle=(y+.5)*2*Math.PI/rows
     const lip=Math.abs(Math.sin(angle))**10
     const underside=smooth(-Math.cos(angle),.15,.85)
-    const roughness=.42-.24*lip+.15*underside
+    const roughness=.35-.17*lip+.22*underside
     pixels.fill(Math.round(255*roughness),y*4,y*4+4)
   }
   return filtered(new T.DataTexture(pixels,1,rows))
@@ -126,10 +126,10 @@ export const mantleRoughness=roughnessStrip()
 
 // Ground, light pigment, dark marking, accent and underside for each species.
 const palettes = {
-  blue: [0x05247a,0x127ae2,0x061d4a,0xffd52e,0x348ecc],
-  dancer: [0xab1027,0xf75032,0x852538,0xffe9d6,0xe6a994],
-  anna: [0x267dc0,0x8bd5f6,0x091121,0xff9516,0xdae9ef],
-  verconis: [0xd99411,0xffe74c,0x102863,0x0956c4,0xe6c753],
+  blue: [0x031d84,0x0780ff,0x03164a,0xffdc18,0x258dd8],
+  dancer: [0xb50a26,0xff4926,0x852538,0xffe9d6,0xe6a994],
+  anna: [0x107ccd,0x78d9ff,0x091121,0xff880b,0xdae9ef],
+  verconis: [0xe79709,0xffec3b,0x102863,0x084fda,0xe6c753],
   dragon: [0xb5c6d0,0xe1e4db,0x183583,0x3699d1,0x466eb6],
   exoptata: [0xaf69aa,0xe8b2cf,0xa25799,0xf5dbea,0xe6b5d0],
 }
@@ -138,7 +138,13 @@ function mantleRelief(variant:number,species:Species) {
   if (species==='blue' || species==='anna' || species==='verconis' || species==='dancer') return granules(variant)
 }
 
-export function createMantleTexture(variant=0,species:Species='blue',relief=mantleRelief(variant,species)) {
+// The pigment and the gently rounded tops of the markings share their contour.
+// Keep a shallow groove just outside each raised spot.
+function spotHeight(distance:number) {
+  return 74*(1-smooth(distance,0,1.12))-22*(1-smooth(Math.abs(distance-1.04),.015,.21))
+}
+
+function paintMantle(variant:number,species:Species,relief?:Float32Array,heights?:Uint8ClampedArray) {
   const pixels = new Uint8Array(width*height*4)
   if (species === 'leaf') {
     paintLeafMantle(pixels,width,height,variant)
@@ -159,6 +165,7 @@ export function createMantleTexture(variant=0,species:Species='blue',relief=mant
         const cloud = Math.sin(18*u+2*Math.cos(6.283*v)+shift)*Math.cos(18.85*v+13*u)
         const drift = .005*Math.sin(19*u+shift)+.007*(fleck-.5)
         const margin = Math.abs(across-.25+drift)
+        let reliefHeight=0
         color.copy(ground).lerp(light,.35+.22*cloud+.4*(fleck-.45))
         color.lerp(foot,smooth(-top,0,.85))
         if (species === 'blue' || species === 'anna') {
@@ -175,13 +182,15 @@ export function createMantleTexture(variant=0,species:Species='blue',relief=mant
             const length = smooth(u,.24,.33)*(1-smooth(u,.77,.89))
             const stripeWidth=(.015+.004*Math.sin(27*u+shift)+.003*cloud)*length
             const spot=spots![index]+.30*(fleck-.5)+.08*cloud
+            reliefHeight=spotHeight(spot)
             const marking=Math.max(smooth(length,0,.18)*(1-smooth(stripe,stripeWidth-.003,stripeWidth+.004)),
               1-smooth(spot,.74,1.02))
             color.lerp(azure,.26*smooth(across,.10,.22)*dorsal)
             color.lerp(dark,.65*(1-smooth(spot,.89,1.34)))
             color.lerp(azure,.33*(1-smooth(Math.abs(spot-1.31),.015,.18)))
             color.lerp(honey,marking).lerp(accent,smooth(marking,.48,1))
-            color.lerp(ivory,.28*(1-smooth(spot,.12,.65)))
+            color.lerp(ivory,.38*(1-smooth(spot,.12,.65)))
+            color.lerp(honey,.46*(1-smooth(Math.abs(spot-.74),.02,.20)))
           } else {
             const end=Math.max(0,.375-u,u-.759)
             const stripe=.15-Math.hypot(across,end*1.02)+drift+.007*cloud
@@ -199,6 +208,7 @@ export function createMantleTexture(variant=0,species:Species='blue',relief=mant
           const size=.009+.003*Math.sin(63*u+13*side+shift)
           const bead=Math.hypot((edge-centre)/size,Math.sin(arc)/(.43+10*size))
           const row=smooth(cap,.05,.11)*smooth(Math.cos(39*u+side*24+shift),-.97,-.42)
+          reliefHeight+=row*spotHeight(bead)+32*(1-smooth(Math.abs(edge),.002,.027))
           color.lerp(dark,.66*row*(1-smooth(bead,1,1.8)))
           color.lerp(ivory,.92*row*(1-smooth(bead,.42,1.12)))
         } else if (species === 'dancer') {
@@ -208,11 +218,13 @@ export function createMantleTexture(variant=0,species:Species='blue',relief=mant
           const pigment=smooth(islands,.61,.8)*smooth(top,-.15,.55)
           color.lerp(ivory,.66*pigment).lerp(ground,.68*pigment*smooth(islands,.8,.97))
           const lace=Math.abs(margin-.047-.009*Math.sin(79*u+6*cloud))
+          reliefHeight=29*pigment+24*(1-smooth(lace,0,.012))
           color.lerp(ivory,.67*(1-smooth(lace,.001,.008)))
           color.lerp(dark,.68*(1-smooth(Math.abs(margin-.029),.003,.011)))
           color.lerp(accent,1-smooth(margin,.009,.027))
         } else if (species === 'verconis') {
           const patch=spots![index]+.38*(fleck-.5)+.10*cloud
+          reliefHeight=spotHeight(patch)
           color.lerp(dark,1-smooth(patch,.80,1.12))
           color.lerp(accent,1-smooth(patch,.64,.90))
           color.lerp(azure,.52*(1-smooth(patch,.22,.68)))
@@ -244,11 +256,14 @@ export function createMantleTexture(variant=0,species:Species='blue',relief=mant
           const sheath=Math.hypot((u-.85)*1.28,across-.105)
           const pocket=Math.hypot((u-(species==='verconis' ? .423 : .292))*.85,side)
           const collar=Math.min(sheath,pocket*(species==='dancer' ? .54 : .78))
-          color.multiplyScalar(.26+.74*smooth(collar,.016,.061))
+          color.multiplyScalar(.21+.79*smooth(collar,.018,.067))
           color.lerp(light,.37*(1-smooth(Math.abs(collar-.04),0,.006)))
           const shadow=1-smooth(Math.abs(across-.306),.008,.05)
-          color.multiplyScalar(1-.56*shadow*smooth(Math.min(u-.075,1-u),0,.13))
+          color.multiplyScalar(1-.65*shadow*smooth(Math.min(u-.075,1-u),0,.13))
           const speck=relief[index]
+          if (heights) heights[index]=82+73*(fleck-.5)+121*speck+reliefHeight-26*shadow
+          // Preserve the fine surface grain in the shade between highlights.
+          color.multiplyScalar(1+.32*(fleck-.5)+.009*Math.min(0,reliefHeight))
           if (speck>0) {
             const glint=species==='blue' || species==='anna' ? azure : ivory
             color.lerp(glint,.58*speck).lerp(ivory,.46*speck**3)
@@ -263,9 +278,10 @@ export function createMantleTexture(variant=0,species:Species='blue',relief=mant
           color.lerp(light,.78*fade*(1-smooth(Math.abs(sidewall),.002,.009)))
         }
         color.convertLinearToSRGB()
-        pixels[index*4] = Math.round(255*color.r)
-        pixels[index*4+1] = Math.round(255*color.g)
-        pixels[index*4+2] = Math.round(255*color.b)
+        // Grain can push an already saturated pigment past the byte range.
+        pixels[index*4] = Math.min(255,Math.round(255*color.r))
+        pixels[index*4+1] = Math.min(255,Math.round(255*color.g))
+        pixels[index*4+2] = Math.min(255,Math.round(255*color.b))
         pixels[index*4+3] = 255
       }
     }
@@ -275,11 +291,15 @@ export function createMantleTexture(variant=0,species:Species='blue',relief=mant
   return filtered(texture)
 }
 
+export function createMantleTexture(variant=0,species:Species='blue',relief=mantleRelief(variant,species)) {
+  return paintMantle(variant,species,relief)
+}
+
 export function createMantleSkin(variant:number,species:Species) {
   const relief=mantleRelief(variant,species)
-  const map=createMantleTexture(variant,species,relief)
-  if (!relief) return {map,bumpMap:skinGrain}
-  const heights=skinGrain.image.data.map((value,i)=>Math.round(.54*value+116*relief[i]))
-  const bumpMap=filtered(new T.DataTexture(heights,width,height,T.RedFormat))
+  const heights=relief && new Uint8ClampedArray(width*height)
+  const map=paintMantle(variant,species,relief,heights)
+  if (!heights) return {map,bumpMap:skinGrain}
+  const bumpMap=filtered(new T.DataTexture(new Uint8Array(heights.buffer),width,height,T.RedFormat))
   return {map,bumpMap}
 }

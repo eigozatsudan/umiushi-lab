@@ -5,7 +5,7 @@ import {createCrawl} from '../src/crawl.ts'
 import {createSurfaceDrift, freeSurfaceOffset} from '../src/surfaceDrift.ts'
 import {createSeaSlug} from '../src/seaSlug.ts'
 import {waveHeight} from '../src/tankGlass.ts'
-import {waterLevel} from '../src/tankDimensions.ts'
+import {limitX,limitZ,waterLevel} from '../src/tankDimensions.ts'
 
 const aquarium=createAquarium()
 const ground=aquarium.heightAt
@@ -28,13 +28,13 @@ for(let tick=0;tick<900;tick++) {
   lastSwim=swim
   const phase=tick*.25
   model.poseBody(phase,.08+.92*Math.max(activity,swimmer.stroke),0,0,activity*swimmer.bend,0,
-    {stroke:swimmer.stroke,probe:swimmer.probe})
+    {stroke:swimmer.stroke,swimPhase:swimmer.swimPhase,probe:swimmer.probe})
   model.settleOnGround(ground,swim)
   model.slug.updateMatrixWorld()
   const body=model.slug.children[0]
   for(let i=tick%29;i<body.geometry.attributes.position.count;i+=29) {
     body.getVertexPosition(i,point).applyMatrix4(body.matrixWorld)
-    assert(point.y>=0 && point.y<3.4 && Math.abs(point.x)<4.5 && Math.abs(point.z)<2.75)
+    assert(point.y>=0 && point.y<3.4 && Math.abs(point.x)<limitX && Math.abs(point.z)<limitZ)
     if(swim===1) assert(point.y>ground(point.x,point.z))
   }
 }
@@ -53,7 +53,7 @@ console.log('Natural swimming, landing and tank bounds verified')
   const floor=()=>0
   animal.settleOnGround(floor)
   crawl.advance(1)
-  const arch=[], left=[], right=[], leading=[], trailing=[]
+  const arch=[], left=[], right=[], leading=[], trailing=[], underside=[]
   for (let n=0;n<80;n++) {
     const beat=crawl.swimPhase
     animal.poseBody(0,1,0,0,0,0,{stroke:1,swimPhase:beat})
@@ -63,14 +63,17 @@ console.log('Natural swimming, landing and tank bounds verified')
     const wave=(r,c)=>at(r,c).y-at(r,0).y
     left.push(wave(42,14))
     right.push(wave(42,42))
+    underside.push(wave(42,20))
     leading.push(wave(56,14))
     trailing.push(wave(28,14))
     crawl.advance(.05)
   }
   const peak=values=>values.indexOf(Math.max(...values.slice(0,40)))
   assert(peak(leading)+10<peak(left) && peak(left)+10<peak(trailing))
-  assert(arch[20]-arch[60]>.95,'The body should arch once per four seconds')
-  assert(Math.max(...left)-Math.min(...left)>.75)
+  const span=values=>Math.max(...values)-Math.min(...values)
+  assert(arch[20]-arch[60]>.30 && span(arch)<.50,'Keep the four-second body flexion shallow')
+  assert(span(left)>.35 && span(left)<.55,'A visible margin wave should stay within a fifth of the body length')
+  assert(span(underside)<.01,'The free edge should not carry the foot along with it')
   for (let n=0;n<40;n++) {
     assert(Math.abs(left[n]-left[n+40])<1e-5,'Two margin waves per body flexion')
     assert(Math.abs((left[n]-left[0])-(right[n]-right[0]))<1e-5,'Both sides must rise together')
@@ -83,14 +86,17 @@ for (let i=0;i<80;i++) {
   crowded.advance(.1,.26)
   assert.equal(crowded.progress,.25)
   assert.equal(crowded.swim,0,'A blocked swimmer should keep its foot on the ground')
+  assert.equal(crowded.stroke,0,'A blocked swimmer should not beat its mantle in place')
 }
-let previousLift=0
+let previousLift=0, previousStroke=0
 for (let i=0;i<30;i++) {
   crowded.advance(.1,.7)
   assert(Math.abs(crowded.swim-previousLift)<.06)
+  assert(Math.abs(crowded.stroke-previousStroke)<.06)
   previousLift=crowded.swim
+  previousStroke=crowded.stroke
 }
-assert(crowded.progress>.25 && previousLift>.25)
+assert(crowded.progress>.25 && previousLift>.25 && previousStroke>.5)
 
 const planted=createCrawl(new Group(),aquarium,.15,60,false,.45)
 assert(planted.wake(.24,9))
@@ -184,6 +190,7 @@ dragon.poseBody(drift.phase,.08,drift.crossflow)
 drift.settle(dragon.footPosition)
 const prior=new Vector3()
 let coasting=0, rowing=0, sideDrift=0, lowest=Infinity, highest=-Infinity
+let widest=0, deepest=0
 for(let tick=0;tick<2400;tick++){
   prior.copy(dragon.slug.position)
   const effort=drift.advance(.25,false)
@@ -210,8 +217,11 @@ for(let tick=0;tick<2400;tick++){
   if (effort<.15) coasting++
   if (effort>.55) rowing++
   if (Math.abs(drift.crossflow)>.45) sideDrift++
-  assert(Math.abs(x)<=3.7 && Math.abs(z)<=1.99)
+  widest=Math.max(widest,Math.abs(x))
+  deepest=Math.max(deepest,Math.abs(z))
+  assert(Math.abs(x)<limitX-.70 && Math.abs(z)<limitZ-.70)
 }
+assert(widest>4.5 && deepest>2.5,'The drifter must use the expanded water surface')
 assert(highest-lowest>.04,'Passing waves should lift and release the animal')
 assert(coasting>1500 && rowing>220 && sideDrift>150,'Drift between brief bouts of rowing')
 // Compare at the same time so a spontaneous rowing bout doesn't mask decay.
@@ -285,7 +295,7 @@ for (let tick=0;tick<1200;tick++) {
         for (let i=0;i<part.geometry.attributes.position.count;i++) {
           part.getVertexPosition(i,point).applyMatrix4(part.matrixWorld)
           assert(point.distanceTo(model.slug.position)<.70)
-          assert(Math.abs(point.x)<4.49 && Math.abs(point.z)<2.74)
+          assert(Math.abs(point.x)<limitX && Math.abs(point.z)<limitZ)
         }
       })
     }

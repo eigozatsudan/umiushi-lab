@@ -132,7 +132,9 @@ export function createCrawl(slug: T.Group, aquarium: ReturnType<typeof createAqu
     return start*T.MathUtils.smoothstep(duration-time,0,transition)
   }
   function strokeAmount() {
-    return action==='swim' && moving ? T.MathUtils.smoothstep(Math.min(boutTime,duration-boutTime),0,1.7) : 0
+    if (action!=='swim' || !moving) return 0
+    // Ease off the beat together with the lift when another crawler blocks the way.
+    return swimRoom*T.MathUtils.smoothstep(Math.min(boutTime,duration-boutTime),0,1.7)
   }
   // A full body flexion lasts about four seconds. The mantle waves and
   // the small changes in forward speed use the same clock.

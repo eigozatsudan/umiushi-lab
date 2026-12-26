@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {lightingPresets, type LightingMode} from './lighting'
+import {footprintScale} from './tankDimensions'
 
 function canvasMap(width: number, height: number, paint: (ctx: CanvasRenderingContext2D) => void) {
   const canvas = document.createElement('canvas')
@@ -39,6 +40,23 @@ function windowView(mode: LightingMode) {
     sky.addColorStop(1,horizon[1])
     ctx.fillStyle = sky
     ctx.fillRect(0,0,512,256)
+    if (mode==='night') {
+      // Scale the disc for the 6.8 by 5 window, whose map has a 2:1 aspect.
+      ctx.save()
+      ctx.translate(171,31)
+      ctx.scale(1,256/5/(512/6.8))
+      const halo=ctx.createRadialGradient(0,0,10,0,0,93)
+      halo.addColorStop(0,'#c8edff')
+      halo.addColorStop(.16,'rgba(109,184,255,.49)')
+      halo.addColorStop(1,'rgba(55,127,255,0)')
+      ctx.fillStyle=halo
+      ctx.fillRect(-93,-93,186,186)
+      ctx.fillStyle='#edfaff'
+      ctx.beginPath()
+      ctx.arc(0,0,15,0,2*Math.PI)
+      ctx.fill()
+      ctx.restore()
+    }
     if (mode==='dusk') {
       const glow = ctx.createRadialGradient(182,157,10,182,157,92)
       glow.addColorStop(0,'#ffde9e')
@@ -131,23 +149,26 @@ export function createRoom() {
   }))
   shadow.position.set(0,floorY+.008,0)
   shadow.rotation.x = -Math.PI/2
-  group.add(shadow)
+  const cabinet=new T.Group()
+  cabinet.scale.set(footprintScale,1,footprintScale)
+  cabinet.add(shadow)
+  group.add(cabinet)
 
   // The tank base ends at y=-.32. A dark pad seats it on the oak cabinet.
-  box(group,charcoal,0,-.36,0,9.13,.08,5.61)
-  box(group,timber,0,-.53,0,9.64,.26,6.04)
-  box(group,walnut,0,-.695,0,9.51,.085,5.94)
-  box(group,walnut,0,-2.52,0,9.30,3.72,5.72)
-  box(group,charcoal,0,-4.74,0,8.70,.72,5.20)
+  box(cabinet,charcoal,0,-.36,0,9.13,.08,5.61)
+  box(cabinet,timber,0,-.53,0,9.64,.26,6.04)
+  box(cabinet,walnut,0,-.695,0,9.51,.085,5.94)
+  box(cabinet,walnut,0,-2.52,0,9.30,3.72,5.72)
+  box(cabinet,charcoal,0,-4.74,0,8.70,.72,5.20)
   for (const side of [-1,1]) {
     for (let i=-1; i<=1; i++) {
-      box(group,timber,i*3.07,-2.51,side*2.89,3.02,3.50,.08)
+      box(cabinet,timber,i*3.07,-2.51,side*2.89,3.02,3.50,.08)
       for (const inset of [-1,1]) {
-        box(group,walnut,i*3.07+inset*1.39,-2.51,side*2.93,.045,3.29,.026)
-        box(group,walnut,i*3.07,-2.51+inset*1.62,side*2.93,2.8,.05,.026)
-        box(group,brass,i*3.07+inset*.24,-1.04,side*2.95,.05,.11,.08)
+        box(cabinet,walnut,i*3.07+inset*1.39,-2.51,side*2.93,.045,3.29,.026)
+        box(cabinet,walnut,i*3.07,-2.51+inset*1.62,side*2.93,2.8,.05,.026)
+        box(cabinet,brass,i*3.07+inset*.24,-1.04,side*2.95,.05,.11,.08)
       }
-      box(group,brass,i*3.07,-1.04,side*2.96,.62,.055,.065)
+      box(cabinet,brass,i*3.07,-1.04,side*2.96,.62,.055,.065)
     }
   }
 
