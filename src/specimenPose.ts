@@ -1,11 +1,9 @@
 import * as T from 'three'
-import {crawlSpeed, type createCrawl} from './crawl'
+import {crawlSpeed} from './crawl'
 import {createSandTrails} from './sandTrails'
 import type {createAquarium} from './aquarium'
 import type {createFeedingController} from './feedingController'
-import type {Specimen} from './specimenManager'
-
-type Crawl=ReturnType<typeof createCrawl>
+import type {Crawl, Specimen} from './specimen'
 
 export function createPoseUpdater(aquarium:ReturnType<typeof createAquarium>,
   feeding:ReturnType<typeof createFeedingController>,leaders:Map<Crawl,Crawl>,

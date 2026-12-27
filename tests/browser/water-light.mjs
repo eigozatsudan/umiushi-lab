@@ -122,15 +122,28 @@ try {
     const updates=[initial,refresh(67),refresh(134),refresh(201),refresh(268),refresh(269,true)]
     document.querySelector('.lighting-shortcuts [value=night]').click()
     updates.push(refresh(270))
+    // Portraits use daylight. Return the tank to moonlight immediately, even
+    // when the device loses the context before the readback can complete.
+    let portraitMoon
+    renderer.render=()=>{
+      portraitMoon=lighting.moonReflection.value
+      throw new Error('Lost context')
+    }
+    const model=new T.Group()
+    model.add(new T.Mesh(new T.BoxGeometry(),new T.MeshStandardMaterial()))
+    const job=lighting.takePortrait(model,'blue')
+    const restoredMoon=lighting.moonReflection.value
+    await job.catch(error=>{if (error.message!=='Lost context') throw error})
     document.querySelector('.lighting-shortcuts [value=day]').click()
     updates.push(refresh(271))
     shadow.map.dispose()
     renderer.dispose()
-    return {day,night,paused,dusk,restored,updates}
+    return {day,night,paused,dusk,restored,updates,portraitMoon,restoredMoon}
   })
   assert(plankton.night>plankton.day && plankton.night>plankton.dusk,JSON.stringify(plankton))
   assert.equal(plankton.night,plankton.paused)
   assert.equal(plankton.night,plankton.restored)
+  assert.deepEqual([plankton.portraitMoon,plankton.restoredMoon],[0,1])
   assert.deepEqual(plankton.updates.slice(0,6),[true,false,true,false,true,true])
   assert.equal(plankton.updates.at(-1),true,'Switching to daylight must refresh the shadow immediately')
 } finally {

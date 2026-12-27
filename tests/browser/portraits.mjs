@@ -14,7 +14,7 @@ try {
     const T=await import('/@id/three')
     const {createAquarium}=await import('/src/aquarium.ts')
     const {createSpecimenManager}=await import('/src/specimenManager.ts')
-    const residents=[{kind:'blue',number:1},{kind:'dancer',number:2}]
+    const residents=[{kind:'blue',number:1},{kind:'dancer',number:2},{kind:'leaf',number:3}]
     localStorage.setItem('umiushi-population-v1',JSON.stringify(residents))
     const swimmers=[], tank=createAquarium(swimmers)
     const pending=[]
@@ -44,9 +44,18 @@ try {
     const first=photo.naturalWidth
     next.click()
     await photo.decode()
-    return {current,afterLate,inFlight,first,cached:photo.naturalWidth,requests:pending.length}
+    const cached=photo.naturalWidth
+    next.click()
+    // A WebGL restore needs a fresh readback, even for the same animal.
+    manager.restorePortrait()
+    const restored=await finish(3,300)
+    const afterLoss=await finish(2,50)
+    previous.click()
+    await photo.decode()
+    return {current,afterLate,inFlight,first,cached,restored,afterLoss,previous:photo.naturalWidth,requests:pending.length}
   })
-  assert.deepEqual(result,{current:200,afterLate:200,inFlight:2,first:100,cached:200,requests:2})
+  assert.deepEqual(result,{current:200,afterLate:200,inFlight:2,first:100,cached:200,
+    restored:300,afterLoss:300,previous:200,requests:4})
 } finally {
   await browser?.close()
   await server.close()

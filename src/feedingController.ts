@@ -1,7 +1,7 @@
 import * as T from 'three'
 import type {createAquarium} from './aquarium'
 import type {createGroundHeight} from './ground'
-import type {Specimen} from './specimenManager'
+import type {Specimen} from './specimen'
 import {canReachSponge, createSpongeMeal, createSurfaceMeal, spongeSpot} from './feeding'
 import {residentRadius} from './feedingRoute'
 

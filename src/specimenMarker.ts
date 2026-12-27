@@ -1,5 +1,5 @@
 import * as T from 'three'
-import type {Specimen} from './specimenManager'
+import type {Specimen} from './specimen'
 
 export function createSpecimenMarker(canvas:HTMLCanvasElement,camera:T.Camera,current:()=>Specimen|undefined) {
   const marker=document.getElementById('specimen-marker')!

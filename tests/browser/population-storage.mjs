@@ -64,7 +64,15 @@ try {
     open.result.close()
     indexedDB.open=()=>{throw new DOMException('Temporary read failure','UnknownError')}
     const residents=await readPopulation().catch(()=>initialResidents())
-    setupPopulationEditor(residents,()=>1,next=>residents.splice(0,residents.length,...next))
+    window.placements=0
+    setupPopulationEditor(residents,()=>1,async next=>{
+      window.placements++
+      if (window.failPlacement) {
+        window.failPlacement=false
+        throw new Error('Model unavailable')
+      }
+      residents.splice(0,residents.length,...next)
+    })
     document.querySelector('.population').open=true
     return !document.querySelector('#population-editor button:enabled')
   },saved)
@@ -85,6 +93,30 @@ try {
   await click(fallback,'アオウミウシを1匹増やす')
   await waitCount(fallback,2)
   assert.deepEqual((await stored(fallback)).map(({number})=>number),[88,89])
+  // A failed model load after commit must notify other tabs. Retrying only
+  // reloads the saved roster, without replaying the addition or allocating an ID.
+  await fallback.evaluate(()=>{
+    window.failPlacement=true
+    window.peer=new BroadcastChannel('umiushi-population')
+    peer.onmessage=()=>{window.notified=true}
+  })
+  await click(fallback,'アオウミウシを1匹増やす')
+  await fallback.locator('#population-retry').waitFor({timeout:5000})
+  await fallback.waitForFunction(()=>window.notified)
+  assert.match(await fallback.locator('#population-notice').textContent(),/反映できませんでした/)
+  assert.equal(await fallback.locator('#population-count').textContent(),'2')
+  assert.deepEqual((await stored(fallback)).map(({number})=>number),[88,89,90])
+  await click(fallback,'保存した構成を再読み込み')
+  await waitCount(fallback,3)
+  assert.deepEqual((await stored(fallback)).map(({number})=>number),[88,89,90])
+  await click(fallback,'アオウミウシを1匹減らす')
+  await waitCount(fallback,2)
+  await fallback.evaluate(()=>{
+    window.placements=0
+    for (let i=0;i<8;i++) window.dispatchEvent(new Event('pageshow'))
+  })
+  await fallback.waitForFunction(()=>!!document.querySelector('#population-editor button:enabled'))
+  assert.equal(await fallback.evaluate(()=>window.placements),2,'Queued notifications should share a fresh read')
   await fallback.close()
   await a.goto(url+'/?seed')
   await waitCount(a,1)

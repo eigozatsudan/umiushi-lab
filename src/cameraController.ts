@@ -7,7 +7,8 @@ import {createControls, waterlinePolarLimit} from './controls'
 import {isTankExpanded} from './fullscreen'
 import type {createAquarium} from './aquarium'
 import type {createGroundHeight} from './ground'
-import type {createSpecimenManager, Specimen} from './specimenManager'
+import type {createSpecimenManager} from './specimenManager'
+import type {Specimen} from './specimen'
 
 export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnType<typeof createAquarium>,
   heightAt:ReturnType<typeof createGroundHeight>,snail:T.Group,manager:ReturnType<typeof createSpecimenManager>,

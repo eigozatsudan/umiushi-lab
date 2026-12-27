@@ -5,7 +5,7 @@ import {createRoom} from './room'
 import {createBedCaustics, createWaterLight} from './waterLight'
 import {lightingForHour, lightingPresets, type LightingMode} from './lighting'
 import {createContactShade} from './contactShade'
-import type {Specimen} from './specimenManager'
+import type {Specimen} from './specimen'
 
 export function createLightingController(scene:T.Scene,renderer:T.WebGLRenderer,
   aquarium:ReturnType<typeof createAquarium>,viewport:HTMLElement,mobile:MediaQueryList) {
@@ -65,9 +65,15 @@ export function createLightingController(scene:T.Scene,renderer:T.WebGLRenderer,
   waterLight.shadow.autoUpdate=false
   function takePortrait(...args:Parameters<typeof portrait>) {
     water.immerse(args[0])
+    const previousMoon=moonReflection.value, previousWater=water.active.value
+    moonReflection.value=0
     water.active.value=false
+    // The portrait renders synchronously, only its pixel readback is pending.
     try { return portrait(...args) }
-    finally { water.active.value=true }
+    finally {
+      water.active.value=previousWater
+      moonReflection.value=previousMoon
+    }
   }
   // Keep the specimen portraits in daylight while the tank follows local time at startup.
   applyLighting(lightingForHour(new Date().getHours()))

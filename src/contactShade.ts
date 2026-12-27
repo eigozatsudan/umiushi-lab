@@ -1,6 +1,6 @@
 import {halfWidth,halfDepth} from './tankDimensions.ts'
 import * as T from 'three'
-import type {Specimen} from './specimenManager'
+import type {Specimen} from './specimen'
 
 // A top-down mask shared by sand, gravel and rock. Follow the deformed foot,
 // so a raised head or a swimming tail casts a wider, softer shadow.
