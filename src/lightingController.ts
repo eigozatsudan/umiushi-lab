@@ -121,5 +121,6 @@ export function createLightingController(scene:T.Scene,renderer:T.WebGLRenderer,
     }
   }
   return {room,moonReflection,takePortrait,illuminate,prepareView,immerse:water.immerse,
+    get inspectionActive(){return inspectionLight.intensity>0},
     advance:water.advance,get label(){return lightingButtons.find(button=>button.value===lighting)!.textContent!}}
 }

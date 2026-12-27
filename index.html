@@ -66,6 +66,31 @@
             <button id="fullscreen" title="全画面" aria-controls="viewport"><svg class="icon" aria-hidden="true"><use href="/icons.svg#expand"/></svg><svg class="icon" aria-hidden="true"><use href="/icons.svg#collapse"/></svg><span class="sr-only">全画面</span></button>
           </div>
           <div class="camera-tools" inert>
+            <button id="pause" aria-label="水槽を一時停止" title="水槽を一時停止"><svg class="icon" aria-hidden="true"><use href="/icons.svg#pause"/></svg></button>
+            <details id="observation-settings">
+              <summary title="視点・速度・画質"><svg class="icon" aria-hidden="true"><use href="/icons.svg#adjust"/></svg>視点・速度</summary>
+              <div class="settings-panel">
+                <div role="group" aria-label="視点">
+                  <span>視点</span>
+                  <button data-preset="top">真上</button>
+                  <button data-preset="front">正面</button>
+                  <button data-preset="left">左</button>
+                  <button data-preset="right">右</button>
+                </div>
+                <div role="group" aria-label="再生速度">
+                  <span>速度</span>
+                  <button data-speed="0.25">0.25×</button>
+                  <button data-speed="0.5">0.5×</button>
+                  <button data-speed="1">1×</button>
+                </div>
+                <div role="group" aria-label="画質">
+                  <span>画質</span>
+                  <button data-quality="auto">自動</button>
+                  <button data-quality="high">画質優先</button>
+                  <button data-quality="eco">省電力</button>
+                </div>
+              </div>
+            </details>
             <details id="orbit">
               <summary title="視点を回転"><svg class="icon" aria-hidden="true"><use href="/icons.svg#orbit"/></svg>回転</summary>
               <div role="group" aria-label="視点を回転">
@@ -188,16 +213,19 @@
       <h3>水槽を見回す</h3>
       <dl class="gestures">
         <div><dt>視点の回転</dt><dd>1本指で上下左右になぞるか、水槽右下の「回転」を開いて矢印を押します。</dd></div>
+        <div><dt>視点の切替</dt><dd>水槽下部の「視点・速度」で真上・正面・左・右を選べます。追跡中は個体を中心に向きが変わります。</dd></div>
         <div><dt>水平移動</dt><dd>2本指の間隔を保ったまま、左右に滑らせます。</dd></div>
         <div><dt>垂直移動</dt><dd>2本指の間隔を保ったまま、上下に滑らせます。</dd></div>
         <div><dt>ズーム</dt><dd>2本指を広げると拡大し、つまむと縮小します。水槽右下の ＋ / − も使えます。</dd></div>
         <div><dt>縦横の切替</dt><dd>水槽右上の「90°」で表示を横に回して全画面にします。もう一度押すと元の向きに戻ります。</dd></div>
       </dl>
+      <p>水槽下部の一時停止ボタンで生き物や水の動きを止め、角度を変えて撮影できます。もう一度押すと再開します。「視点・速度」で再生速度を選ぶと、通常の半分や4分の1の速さで観察できます。</p>
+      <p>「視点・速度」の「画質」は、負荷に応じて調整する「自動」、細部を見やすくする「画質優先」、描画の負荷を抑える「省電力」から選べます。撮影時はどの設定でも通常の解像度を使います。</p>
       <p>マウスではドラッグで回転、右ドラッグで移動、ホイールでズームします。水槽を選択すると、矢印キーで回転、Shift ＋ 矢印キーで移動、＋ / − キーでズームできます。「全景に戻る」で最初の視点に戻ります。</p>
       <p>水槽右上の「音楽」の横にある「⌄」で曲を選び、「音楽」で再生・一時停止します。「3曲を順番に再生」にチェックを入れると、選んだ曲から順に繰り返し流れます。チェックを外すと今の曲を繰り返します。ページを開いたときはOFFです。</p>
       <p>「小魚」で3匹の魚を表示・非表示にできます。魚をタップすると、その魚が先に泳ぎ出し、ほかの2匹も少し遅れて反応します。ウミウシの追跡中は小魚が一時的に隠れます。</p>
       <h3>個体を追いかける</h3>
-      <p>ウミウシをタップするか、個体名の左右の矢印で選びます。「目印」で水槽内の番号を表示・非表示にできます。「拡大して追跡」を押すと、選んだ個体に近づきます。追跡中も矢印で別の個体に切り替えられます。「追跡を終了」で全景に戻ります。</p>
+      <p>ウミウシをタップするか、個体名の左右の矢印で選びます。「目印」で水槽内の番号を表示・非表示にできます。「拡大して追跡」を押すと、選んだ個体に近づきます。追跡中も矢印で別の個体に切り替えられます。「追跡を終了」で追跡前の視点と倍率に戻ります。</p>
       <h3>夜の観察と給餌</h3>
       <p>照明を「夜」にすると、タップした場所を約5秒間照らせます。「餌を置く」から岩にカイメンを置いたり、水面にクラゲを浮かべたりできます。「食事を追跡」で餌に向かう個体を近くで観察できます。</p>
       <h3>写真を見返す</h3>
@@ -207,6 +235,11 @@
   <dialog id="updates" class="info-dialog release-notes" aria-labelledby="updates-title">
     <div class="dialog-heading"><h2 id="updates-title"><svg class="icon" aria-hidden="true"><use href="/icons.svg#history"/></svg>更新履歴</h2><form method="dialog"><button aria-label="閉じる" autofocus><svg class="icon" aria-hidden="true"><use href="/icons.svg#close"/></svg></button></form></div>
     <ol class="dialog-body" aria-label="機能追加の記録">
+      <li>
+        <time datetime="2026-12-27">2026年12月27日</time>
+        <h2>視点と速さを選んで、動きを止めて観察</h2>
+        <p>水槽下部の「視点・速度」で真上・正面・左・右に視点を切り替えたり、スロー再生や省電力表示を選べます。隣の一時停止ボタンで動きを止めたまま、角度を変えて撮影できます。「追跡を終了」で追跡前の構図に戻れます。</p>
+      </li>
       <li>
         <time datetime="2026-12-27">2026年12月27日</time>
         <h2>保存した個体数を水槽に反映し直す</h2>

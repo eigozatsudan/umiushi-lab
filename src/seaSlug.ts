@@ -2,7 +2,7 @@ import * as T from 'three'
 import {createLeafRhinophore} from './leafSlug.ts'
 import {disposeMeshGroup} from './disposeMeshGroup.ts'
 import {skinGrain, type MantlePixels} from './mantleSkin.ts'
-import {createRhinophore, createTentacle, createGillPlume, createCerataFan, createOralLobe, createAppendageDetail} from './slugDetails.ts'
+import {createRhinophore, createTentacle, createGillPlume, createCerataFan, createOralLobe, createSpecimenDetail} from './slugDetails.ts'
 
 import {createSlugBody} from './slugBody.ts'
 import {createGroundContact, type Contact} from './groundContact.ts'
@@ -261,20 +261,23 @@ export function createSeaSlug(variant = 0, species: Species = 'blue', pixels?:Ma
     }
     return {mesh,index}
   })
-  function viewSamples() {
+  // Always sample the same vertices, even when drawing the coarser mesh.
+  function mantlePoint(u:number,v:number) {
+    const around=T.MathUtils.euclideanModulo(v+(surface ? .5 : 0),1)
+    return {mesh:body,index:Math.round(u*rings)*(slices+1)+Math.round(around*slices)}
+  }
+  const mantle=[mantlePoint(0,0),mantlePoint(1,0)]
+  for (const u of [.08,.2,.34,.5,.66,.8,.92]) {
+    for (const v of [0,.12,-.12,.22,-.22]) mantle.push(mantlePoint(u,v))
+  }
+  const landmarks=[...mantle,...tips]
+  function viewSamples(samples:T.Vector3[]=[]) {
     slug.updateWorldMatrix(true,true)
-    // Include the tips and both flanks: a rock may hide half the mantle
-    // while leaving its centerline visible.
-    function mantlePoint(u:number,v:number) {
-      const around=T.MathUtils.euclideanModulo(v+(surface ? .5 : 0),1)
-      const index=Math.round(u*rings)*(slices+1)+Math.round(around*slices)
-      return body.getVertexPosition(index,new T.Vector3()).applyMatrix4(body.matrixWorld)
+    samples.length=landmarks.length
+    for (let i=0;i<landmarks.length;i++) {
+      const {mesh,index}=landmarks[i]
+      mesh.getVertexPosition(index,samples[i] ??= new T.Vector3()).applyMatrix4(mesh.matrixWorld)
     }
-    const samples=[mantlePoint(0,0),mantlePoint(1,0)]
-    for (const u of [.08,.2,.34,.5,.66,.8,.92]) {
-      for (const v of [0,.12,-.12,.22,-.22]) samples.push(mantlePoint(u,v))
-    }
-    for (const {mesh,index} of tips) samples.push(mesh.getVertexPosition(index,new T.Vector3()).applyMatrix4(mesh.matrixWorld))
     return samples
   }
   function viewBounds() {
@@ -304,5 +307,5 @@ export function createSeaSlug(variant = 0, species: Species = 'blue', pixels?:Ma
     disposeMeshGroup(slug)
   }
   return {slug, poseBody, poseBite, mouthPosition, footPosition, footRadius, settleOnGround, viewSamples, viewBounds,
-    setDetail:createAppendageDetail(slug), dispose}
+    setDetail:createSpecimenDetail(slug,geometry,model.distantIndex), dispose}
 }

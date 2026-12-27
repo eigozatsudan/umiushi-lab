@@ -11,6 +11,7 @@ import {prepareSkins} from './prepareSkins'
 import {createLightingController} from './lightingController'
 import {createCameraController} from './cameraController'
 import {createViewResolution} from './observationView'
+import {setupObservationSettings} from './observationSettings'
 import {createSpecimenManager} from './specimenManager'
 
 export async function startScene(canvas: HTMLCanvasElement, compactLayout: MediaQueryList, onFirstFrame?:()=>void): Promise<CaptureObservation> {
@@ -50,13 +51,18 @@ export async function startScene(canvas: HTMLCanvasElement, compactLayout: Media
   const manager=createSpecimenManager(scene,aquarium,heightAt,surfaceSwimmers,residents,
     lighting.moonReflection,lighting.takePortrait,reduced,provisional,await skins)
   scene.add(tank,...manager.roots,lighting.room.group)
-  const view=createCameraController(renderer,aquarium,heightAt,snail.group,manager,reduced,compactLayout)
+  const settings=setupObservationSettings(viewport)
+  let redraw=true
+  function invalidate() { redraw=true }
+  // Controls outside the canvas (lighting, feeding, etc.) still work while paused.
+  document.querySelector('.layout')!.addEventListener('click',invalidate,true)
+  const view=createCameraController(renderer,aquarium,heightAt,snail.group,manager,reduced,compactLayout,invalidate)
   const {camera,waterBounds}=view
   const viewResolution=createViewResolution()
   let running=false, inView=true
 
   function renderView(time:number,photo=false,interval=0) {
-    const ratio=viewResolution(camera,mobile.matches,devicePixelRatio,photo,interval)
+    const ratio=viewResolution(camera,mobile.matches,devicePixelRatio,photo,interval,settings.quality)
     if (renderer.getPixelRatio()!==ratio) renderer.setPixelRatio(ratio)
     particles.material.uniforms.pixelRatio.value=ratio
     const following=view.mode==='specimen'
@@ -66,10 +72,17 @@ export async function startScene(canvas: HTMLCanvasElement, compactLayout: Media
     fish.group.visible=visible
     if (fishToggle.disabled!==following) fishToggle.disabled=following
     const frustum=aquarium.seaweed.setDetail(camera)
-    for (const specimen of manager.specimens) specimen.setDetail(camera,mobile.matches && !photo ? frustum : undefined)
+    const fullDetail=photo || settings.quality==='high'
+    const simplify=mobile.matches || settings.quality==='eco'
+    for (const specimen of manager.specimens) {
+      if (fullDetail) specimen.setDetail()
+      else specimen.setDetail(camera,simplify ? frustum : undefined)
+    }
     lighting.prepareView(camera,time,manager.specimens,snail.group,manager.feeding.food,interval===0 || fishChanged)
     view.updateMarker()
     renderer.render(scene,camera)
+    // A photo temporarily raises the drawing buffer resolution, even while paused.
+    redraw=photo
     if (onFirstFrame && !renderer.getContext().isContextLost()) {
       document.querySelector('.online')!.textContent='● SYSTEM ONLINE'
       onFirstFrame()
@@ -77,10 +90,14 @@ export async function startScene(canvas: HTMLCanvasElement, compactLayout: Media
     }
   }
   manager.connect(()=>{
+    invalidate()
     view.selectionChanged()
     // Further selections are drawn by the regular loop, once per frame.
     if (onFirstFrame && !renderer.getContext().isContextLost()) renderView(performance.now())
-  },view.rosterChanged)
+  },()=>{
+    invalidate()
+    view.rosterChanged()
+  })
 
   const ripple=document.createElement('span')
   ripple.className='tap-ripple'
@@ -88,6 +105,7 @@ export async function startScene(canvas: HTMLCanvasElement, compactLayout: Media
   const picker=new T.Raycaster()
   const scenery = [...aquarium.surfaces,aquarium.seaweed.group,snail.group,fish.group,manager.feeding.food]
   onTankTap(canvas,(clientX,clientY,pointerType,rect)=>{
+    invalidate()
     const {x,y,width,height}=tankPoint(clientX,clientY,rect,viewport.classList.contains('rotated'))
     const tap=new T.Vector2(x/width*2-1,1-y/height*2)
     const objects=[...manager.roots,...scenery]
@@ -114,13 +132,19 @@ export async function startScene(canvas: HTMLCanvasElement, compactLayout: Media
 
   let previous=0
   function frame(time:number){
-    if(time-previous < (mobile.matches?32:15))return
+    if(time-previous < (settings.quality==='eco' ? 48 : mobile.matches ? 32 : 15))return
     const interval=previous===0 ? 0 : time-previous
-    const seconds=Math.min(interval/1000,.1)
+    const elapsed=Math.min(interval/1000,.1)
     previous=time
+    if (settings.paused) {
+      view.advance(elapsed,true)
+      if (redraw || lighting.inspectionActive) renderView(time)
+      return
+    }
+    const seconds=elapsed*settings.speed
     if (!reduced.matches) aquarium.waterSurface.material.uniforms.phase.value+=seconds*.54
     manager.advance(seconds)
-    view.advance(seconds)
+    view.advance(elapsed)
     if (showFish && view.mode!=='specimen') fish.advance(seconds,manager.specimens,reduced.matches)
     if (!reduced.matches) {
       snail.advance(seconds)
@@ -135,6 +159,7 @@ export async function startScene(canvas: HTMLCanvasElement, compactLayout: Media
     if (running===active) return
     running=active
     previous=0
+    invalidate()
     renderer.setAnimationLoop(active ? frame : null)
   }
   // Scrolling to the journal and opening a photo both leave the tab visible.
@@ -147,19 +172,15 @@ export async function startScene(canvas: HTMLCanvasElement, compactLayout: Media
   const dialogs=new MutationObserver(visibility)
   document.querySelectorAll('dialog').forEach(dialog=>dialogs.observe(dialog,{attributeFilter:['open']}))
   document.addEventListener('visibilitychange',visibility)
-  const live=viewport.querySelector<HTMLElement>('.hud strong')!
   const online=document.querySelector<HTMLElement>('.online')!
-  const liveLabel=live.textContent
   canvas.addEventListener('webglcontextlost',()=>{
     visibility()
     view.clearMarker()
-    live.textContent='描画を一時停止'
-    live.classList.add('paused')
+    settings.setOffline(true)
     online.textContent='RENDERER OFFLINE'
   })
   canvas.addEventListener('webglcontextrestored',()=>{
-    live.textContent=liveLabel
-    live.classList.remove('paused')
+    settings.setOffline(false)
     online.textContent='● SYSTEM ONLINE'
     manager.restorePortrait()
     visibility()

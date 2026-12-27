@@ -111,7 +111,11 @@ try {
   assert(await page.evaluate(before=>orbitControls.getDistance()<before && visualViewport.scale===1,distance))
   await touch.detach()
   await page.evaluate(()=>orbitControls.dispose())
+  const settings=page.locator('#observation-settings summary')
+  await settings.tap()
+  assert(await page.locator('.settings-panel').isVisible())
   await page.locator('#orbit summary').tap()
+  assert(await page.locator('.settings-panel').isHidden())
   await page.keyboard.press('Escape')
   assert(await page.locator('#orbit button').first().isHidden())
   assert(await page.locator('#fullscreen.expanded').isVisible())
@@ -149,6 +153,15 @@ try {
     assert(await touchHints.isVisible(),'Touch controls at '+width)
     assert(await page.locator('.hud').evaluate(el=>el.getBoundingClientRect().right<=
       document.querySelector('.viewport-actions').getBoundingClientRect().left),'Live indicator overlaps buttons at '+width)
+    await settings.tap()
+    assert(await page.locator('.settings-panel').evaluate(panel=>{
+      const tools=document.querySelector('.camera-tools')
+      const actions=document.querySelector('.viewport-actions')
+      return tools.offsetLeft>=0 && panel.getBoundingClientRect().left>=0 &&
+        panel.scrollHeight<=panel.clientHeight && panel.getBoundingClientRect().top>=actions.getBoundingClientRect().bottom
+    }),'Settings should fit between the tank controls at '+width)
+    await page.keyboard.press('Escape')
+    assert(await focused(settings))
     for (const name of ['全景に戻る','水面から見る','目印','小魚']) {
       assert(await page.getByRole('button',{name,exact:true}).isVisible(),name+' at '+width)
     }

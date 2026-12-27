@@ -23,7 +23,7 @@ try {
     slug.position.set(0,1,0)
     slug.scale.setScalar(.62)
     selected.poseBody(0,.08)
-    const manager={selected,roots:[slug],feeding:{}}
+    const manager={selected,roots:[slug],feeding:{},surfaceSwimmer:()=>undefined}
     const canvas=document.querySelector('#tank')
     const view=createCameraController({domElement:canvas,setSize(){}},aquarium,()=>0,new T.Group(),manager,
       matchMedia('(prefers-reduced-motion: reduce)'),matchMedia('(max-width: 780px)'))
@@ -70,7 +70,33 @@ try {
     }
     const left=press('left'), right=press('right'), up=press('up'), down=press('down')
     const turns={left:left.angleTo(start),right:right.distanceTo(start),up:up.y-start.y,down:down.distanceTo(start)}
-    return {automatic,manual,initial,zoom,expanded,retained,refocused,turns,mode:view.mode}
+    const mode=view.mode
+    const preset=name=>document.querySelector('[data-preset="'+name+'"]').click()
+    const direction=()=>view.camera.getWorldDirection(new T.Vector3())
+    preset('top')
+    const trackedTop=view.mode==='specimen' && direction().y<-.9999
+    click('focus')
+    const directions=['top','front','left','right'].map(name=>{
+      preset(name)
+      return direction().toArray()
+    })
+    function roundTrip() {
+      click('zoomin')
+      press('left')
+      canvas.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',shiftKey:true}))
+      const position=view.camera.position.clone(), before=direction()
+      click('focus')
+      manager.selected={...selected,id:'#002'}
+      view.selectionChanged()
+      preset('front')
+      click('zoomout')
+      click('focus')
+      return {error:position.distanceTo(view.camera.position)+before.distanceTo(direction()),mode:view.mode}
+    }
+    const overview=roundTrip()
+    click('waterline')
+    const waterline=roundTrip()
+    return {automatic,manual,initial,zoom,expanded,retained,refocused,turns,mode,trackedTop,directions,overview,waterline}
   })
   assert(result.automatic<1e-6,'Small body movements shifted the tracking camera')
   assert(Math.abs(result.zoom/result.initial-.8)<1e-6,'The zoom button stopped working')
@@ -82,6 +108,13 @@ try {
   const {turns}=result
   assert.equal(result.mode,'specimen')
   assert(turns.left>.1 && turns.up>.05 && turns.right<1e-6 && turns.down<1e-6,JSON.stringify(turns))
+  assert(result.trackedTop,'Choosing a preset should keep tracking the specimen')
+  const [top,front,left,right]=result.directions
+  assert(top[1]<-.9999 && front[2]<-.99 && left[0]>.99 && right[0]<-.99)
+  for (const mode of ['overview','waterline']) {
+    assert.equal(result[mode].mode,mode)
+    assert(result[mode].error<1e-6,'Tracking lost the previous '+mode+' framing')
+  }
 } finally {
   await browser?.close()
   await server.close()

@@ -13,7 +13,7 @@ const profiles = {
 
 export function createSlugBody(variant:number,species:Species,skin?:MantlePixels) {
   const dancer=species==='dancer'
-  const pos: number[] = [], uvs: number[] = [], indices: number[] = []
+  const pos: number[] = [], uvs: number[] = [], indices: number[] = [], distant: number[] = []
   const surface=species==='dragon'
   const cerata=surface || species==='exoptata'
   const leaf=species==='leaf'
@@ -66,6 +66,12 @@ export function createSlugBody(variant:number,species:Species,skin?:MantlePixels
       if (i<rings && j<slices) {
         const k=i*(slices+1)+j
         indices.push(k,k+1,k+slices+1,k+1,k+slices+2,k+slices+1)
+        // Skip alternate rows and columns, keeping the seam and both ends.
+        // The complete vertex grid still drives posing, contact and framing.
+        if (i%2===0 && j%2===0) {
+          const next=k+2*(slices+1)
+          distant.push(k,k+2,next,k+2,next+2,next)
+        }
       }
     }
   }
@@ -207,6 +213,6 @@ export function createSlugBody(variant:number,species:Species,skin?:MantlePixels
     ...createMantleSkin(variant,species,skin), bumpScale:skirt ? .92 : .16,
     roughness:surface ? .76 : leaf ? .98 : dancer ? .87 : .86, roughnessMap:mantleRoughness, side:T.DoubleSide,
   }))
-  return {body,geometry,position,normal,rings,slices,chin,rhythm,skirt,surface,dancer,
+  return {body,geometry,distantIndex:new T.Uint16BufferAttribute(distant,1),position,normal,rings,slices,chin,rhythm,skirt,surface,dancer,
     rimStart,rimPhases,rimLift}
 }

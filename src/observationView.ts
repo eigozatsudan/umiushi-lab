@@ -1,5 +1,7 @@
 import * as T from 'three'
 
+export type ViewQuality='auto'|'high'|'eco'
+
 // Lower the live resolution in short windows of slow frames. When a recovery
 // immediately makes the tank slow again, wait longer before the next attempt.
 export function createViewResolution() {
@@ -10,19 +12,20 @@ export function createViewResolution() {
   function resetSamples() {
     frames=slow=stable=hitches=0
   }
-  return (camera:T.Camera,mobile:boolean,deviceRatio:number,photo=false,interval=0)=>{
+  return (camera:T.Camera,mobile:boolean,deviceRatio:number,photo=false,interval=0,quality:ViewQuality='auto')=>{
     const normal=Math.min(deviceRatio,mobile ? 1.5 : 2)
     if (photo) return normal
     // Start at 45 degrees, return to full resolution below 38 degrees.
     const wasOverhead=overhead
     overhead=mobile && camera.getWorldDirection(direction).y<(overhead ? -.62 : -Math.SQRT1_2)
     const ceiling=overhead ? Math.min(normal,1) : normal
-    if (!mobile || ceiling<=.85) {
+    if (quality!=='auto' || !mobile || ceiling<=.85) {
       limit=Infinity
       recovery=90
       probing=false
       resetSamples()
-      return ceiling
+      if (quality==='eco') return Math.min(normal,.85)
+      return quality==='high' ? normal : ceiling
     }
     if (overhead!==wasOverhead || interval===0 || interval>=1000) {
       probing=false
@@ -120,7 +123,7 @@ export function createOverviewFraming(tank:T.Group) {
   for (const x of [min.x,max.x]) for (const y of [min.y,max.y]) for (const z of [min.z,max.z]) {
     corners.push(new T.Vector3(x,y,z).sub(target))
   }
-  const distance=(fov:number,aspect:number)=>Math.max(12.6,observationDistance(corners,direction,fov,aspect,.96))
+  const distance=(fov:number,aspect:number,from=direction)=>Math.max(12.6,observationDistance(corners,from,fov,aspect,.96))
   return {target,direction,distance}
 }
 

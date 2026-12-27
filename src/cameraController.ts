@@ -12,13 +12,12 @@ import type {Specimen} from './specimen'
 
 export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnType<typeof createAquarium>,
   heightAt:ReturnType<typeof createGroundHeight>,snail:T.Group,manager:ReturnType<typeof createSpecimenManager>,
-  reduced:MediaQueryList,compactLayout:MediaQueryList) {
+  reduced:MediaQueryList,compactLayout:MediaQueryList,invalidate=()=>{}) {
   const canvas=renderer.domElement
   const tankView=canvas.parentElement!
   const viewer=canvas.closest<HTMLElement>('.viewer')!
   const {tank}=aquarium
   const {roots,surfaceSwimmer}=manager
-  let following=false
   let tracked:Specimen|undefined
   const movement=new T.Vector3()
   const camera=new T.PerspectiveCamera(35,1,.1,80)
@@ -36,17 +35,21 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
   const waterBounds = new T.Box3(new T.Vector3(-limitX,0,-limitZ),new T.Vector3(limitX,aquarium.waterSurface.position.y,limitZ))
   const correction=new T.Vector3()
   controls.addEventListener('change',()=>{
+    invalidate()
     waterBounds.clampPoint(controls.target,correction).sub(controls.target)
     controls.target.add(correction)
     camera.position.add(correction)
     keepCameraAboveGround(camera,controls.target,heightAt)
   })
   const overview=createOverviewFraming(tank)
+  let overviewDirection=overview.direction
+  const returnView={target:new T.Vector3(),direction:new T.Vector3(),waterline:false}
   const sightLines=createSightLines([...aquarium.surfaces,...aquarium.seaweed.group.children,snail],roots)
   let search:ReturnType<typeof startObservationSearch>|undefined
   let turnTo:T.Vector3|undefined
   let checkViewIn=0, previouslyObscured=false
-  const viewZoom=createViewZoom()
+  const overviewZoom=createViewZoom(), trackingZoom=createViewZoom()
+  const currentZoom=()=>tracked ? trackingZoom : overviewZoom
   let specimenCorners:T.Vector3[]=[]
   let heldFit=0
   const centerOffset=new T.Vector3()
@@ -91,17 +94,20 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
     return heldFit && fitDistance(from,.9)<=heldFit ? heldFit : fitDistance(from)
   }
   function zoomed(fitted:number) {
-    return viewZoom.distance(fitted,controls.minDistance,controls.maxDistance)
+    return currentZoom().distance(fitted,controls.minDistance,controls.maxDistance)
   }
   const viewName=document.getElementById('viewname')!
   const focusButton=document.getElementById('focus')!
   const focusLabel=focusButton.querySelector('span')!
   const {clearMarker,updateMarker,setSelection}=createSpecimenMarker(canvas,camera,()=>manager.selected)
   function framingDistance() {
-    if (following && autoView) return heldFit
-    if (following) return fitDistance(camera.position.clone().sub(controls.target).normalize())
+    if (tracked && autoView) return heldFit
+    if (tracked) return fitDistance(camera.position.clone().sub(controls.target).normalize())
     if (waterlineView) return Math.max(3.6,1.6/(Math.tan(T.MathUtils.degToRad(camera.fov/2))*camera.aspect))
-    return overview.distance(camera.fov,camera.aspect)
+    return overview.distance(camera.fov,camera.aspect,overviewDirection)
+  }
+  function updateDistanceLimit() {
+    controls.maxDistance=Math.max(24,overview.distance(camera.fov,camera.aspect,overviewDirection))
   }
   function stopOrbit() {
     controls.enableDamping=false
@@ -114,62 +120,76 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
     waterlineButton.setAttribute('aria-pressed',String(active))
     controls.maxPolarAngle=active ? waterlinePolarLimit : defaultPolarLimit
   }
-  function updateActions() {
+  let lastLabel=''
+  function updateFocusLabel() {
     const {selected,feeding}=manager
     const {sponge,jelly}=feeding
     const dining=selected && (jelly?.eater===selected || (sponge?.eater===selected &&
       !sponge.meal.waiting && (sponge.meal.stage==='approaching' || sponge.meal.stage==='eating')))
-    const label=following ? '追跡を終了' : dining ? '食事を追跡' : '拡大して追跡'
-    if (focusLabel.textContent!==label) focusLabel.textContent=label
-    setSelection(selected,following)
+    const label=tracked ? '追跡を終了' : dining ? '食事を追跡' : '拡大して追跡'
+    if (lastLabel!==label) {
+      lastLabel=label
+      focusLabel.textContent=label
+    }
   }
-  function reset(atWaterline=false){
+  function updateSelection() {
+    setSelection(manager.selected,!!tracked)
+    updateFocusLabel()
+  }
+  function reset(atWaterline=false,direction=overview.direction,restore?:typeof returnView) {
     stopOrbit()
-    following=false
     tracked=undefined
     search=undefined
     turnTo=undefined
     autoView=false
-    viewZoom.reset()
+    if (!restore) overviewZoom.reset()
+    overviewDirection=direction
+    updateDistanceLimit()
     setWaterline(atWaterline)
     controls.minDistance=2.2
-    if (atWaterline) controls.target.copy(surfaceSwimmer()?.slug.position ?? new T.Vector3(0,waterBounds.max.y,0))
+    if (restore) controls.target.copy(restore.target)
+    else if (atWaterline) controls.target.copy(surfaceSwimmer()?.slug.position ?? new T.Vector3(0,waterBounds.max.y,0))
     else controls.target.copy(overview.target)
-    const distance=framingDistance()
+    const distance=zoomed(framingDistance())
     camera.position.copy(controls.target)
-    if (atWaterline) {
+    if (restore) camera.position.addScaledVector(restore.direction,distance)
+    else if (atWaterline) {
       // Frame the swimmer against the bare stretch of back wall between the window and shelf.
       const direction=new T.Vector3(controls.target.x+.95,0,controls.target.z+8).normalize()
       direction.y=-.36
       camera.position.addScaledVector(direction.normalize(),distance)
-    } else camera.position.addScaledVector(overview.direction,distance)
+    } else camera.position.addScaledVector(direction,distance)
     controls.update()
     viewName.textContent=atWaterline ? '水面ビュー' : ''
     focusButton.setAttribute('aria-pressed','false')
-    updateActions()
+    updateSelection()
+  }
+  function endTracking() {
+    reset(returnView.waterline,overviewDirection,returnView)
   }
   function resize(){
     // The screen toggle turns the whole view. Render in its local axes.
     const width=canvas.clientWidth, height=canvas.clientHeight
     if (!width || !height) return
+    invalidate()
     search=undefined
     turnTo=undefined
     checkViewIn=0
     if (interacting && Math.abs(controls.getDistance()-gestureDistance)>1e-7) {
-      viewZoom.remember(controls.getDistance(),framingDistance())
+      currentZoom().remember(controls.getDistance(),framingDistance())
     }
     renderer.setSize(width,height,false)
     const aspectChanged=camera.aspect!==width/height
     camera.aspect=width/height
     camera.updateProjectionMatrix()
-    controls.maxDistance=Math.max(24,overview.distance(camera.fov,camera.aspect))
+    updateDistanceLimit()
     const offset = camera.position.clone().sub(controls.target)
-    if (following && autoView && aspectChanged) heldFit=fitDistance(offset.normalize())
+    if (tracked && autoView && aspectChanged) heldFit=fitDistance(offset.normalize())
     offset.setLength(zoomed(framingDistance()))
     camera.position.copy(controls.target).add(offset)
     controls.update()
     if (interacting) gestureDistance=controls.getDistance()
-    if (following && compactLayout.matches && !isTankExpanded()) {
+    if (tracked && compactLayout.matches && !isTankExpanded()) {
       viewer.scrollIntoView({block:'nearest'})
     }
   }
@@ -178,6 +198,34 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
   new ResizeObserver(()=>{resize()}).observe(canvas)
   document.getElementById('reset')!.onclick=()=>reset()
   waterlineButton.onclick=()=>reset(!waterlineView)
+  // Stay just off the pole to keep the top view's horizontal axis stable.
+  const slope=1/Math.tan(defaultPolarLimit)
+  const presets=new Map([
+    ['top',new T.Vector3(0,1,.0001).normalize()],
+    ['front',new T.Vector3(0,slope,1).normalize()],
+    ['left',new T.Vector3(-1,slope,0).normalize()],
+    ['right',new T.Vector3(1,slope,0).normalize()],
+  ])
+  const settings=tankView.querySelector<HTMLDetailsElement>('#observation-settings')!
+  settings.querySelectorAll<HTMLButtonElement>('[data-preset]').forEach(button=>{
+    button.onclick=()=>{
+      const direction=presets.get(button.dataset.preset!)!
+      if (tracked) {
+        stopOrbit()
+        autoView=false
+        search=undefined
+        turnTo=undefined
+        heldFit=0
+        measureSpecimen(tracked)
+        controls.target.copy(tracked.slug.position).add(centerOffset)
+        trackingZoom.reset()
+        camera.position.copy(controls.target).addScaledVector(direction,zoomed(fitDistance(direction)))
+        controls.update()
+      } else reset(false,direction)
+      settings.open=false
+      settings.querySelector('summary')!.focus({preventScroll:true})
+    }
+  })
   function startSearch(selected:Specimen,center:T.Vector3,from:T.Vector3,allowHidden:number) {
     const samples=selected.viewSamples()
     if (!foodBounds.isEmpty()) samples.push(foodBounds.getCenter(new T.Vector3()))
@@ -201,8 +249,8 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
     // A tap can refocus on a different animal before OrbitControls ends the gesture.
     if (gestureSpecimen!==manager.selected) return
     const distance=controls.getDistance()
-    if (Math.abs(distance-gestureDistance)>1e-7 || (following && manualGesture)) {
-      viewZoom.remember(distance,framingDistance())
+    if (Math.abs(distance-gestureDistance)>1e-7 || (tracked && manualGesture)) {
+      currentZoom().remember(distance,framingDistance())
     }
     checkViewIn=0
   })
@@ -214,12 +262,16 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
   function focus(){
     const {selected}=manager
     if (!selected) return
+    if (!tracked) {
+      returnView.target.copy(controls.target)
+      returnView.direction.subVectors(camera.position,controls.target).normalize()
+      returnView.waterline=waterlineView
+    }
     stopOrbit()
     setWaterline(false)
-    following=true
     tracked=selected
     previouslyObscured=false
-    viewZoom.reset()
+    trackingZoom.reset()
     controls.minDistance=1.1
     heldFit=0
     measureSpecimen(selected)
@@ -242,11 +294,11 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
     controls.update()
     viewName.textContent=selected.id+' を追跡中'
     focusButton.setAttribute('aria-pressed','true')
-    updateActions()
+    updateSelection()
     clearMarker()
   }
   focusButton.onclick=()=>{
-    if (following) reset()
+    if (tracked) endTracking()
     else focus()
     if (compactLayout.matches) viewer.scrollIntoView({block:'nearest'})
   }
@@ -255,8 +307,8 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
     const offset=camera.position.clone().sub(controls.target)
     offset.setLength(T.MathUtils.clamp(offset.length()*factor,controls.minDistance,controls.maxDistance))
     if (Math.abs(offset.length()-controls.getDistance())<1e-7) return
-    viewZoom.remember(offset.length(),framingDistance())
-    if (following && autoView) {
+    currentZoom().remember(offset.length(),framingDistance())
+    if (tracked && autoView) {
       search=undefined
       turnTo=undefined
       checkViewIn=0
@@ -312,31 +364,28 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
   }
 
   function selectionChanged() {
-    updateActions()
-    if (!manager.selected) {
-      if (following) reset()
-      clearMarker()
-    } else if (following && (tracked!==manager.selected || autoView)) focus()
+    if (tracked && !manager.selected) endTracking()
+    else if (tracked && (tracked!==manager.selected || autoView)) focus()
+    else updateSelection()
+    if (!manager.selected) clearMarker()
   }
   function rosterChanged() {
     search=undefined
     turnTo=undefined
     checkViewIn=0
   }
-  function advance(seconds:number) {
-    updateActions()
-    const {selected}=manager
-    if(following && selected){
-      movement.subVectors(selected.slug.position,movement)
+  function advance(seconds:number,paused=false) {
+    if (tracked && !paused) {
+      movement.subVectors(tracked.slug.position,movement)
       camera.position.add(movement)
       controls.target.add(movement)
-      if (autoView && !interacting) followView(selected,seconds)
-      movement.copy(selected.slug.position)
-    }
+      if (autoView && !interacting) followView(tracked,seconds)
+      movement.copy(tracked.slug.position)
+    } else if (!tracked) updateFocusLabel()
     controls.update()
   }
   return {camera,waterBounds,advance,selectionChanged,rosterChanged,clearMarker,updateMarker,
     get mode(): 'specimen'|'waterline'|'overview' {
-      return following ? 'specimen' : waterlineView ? 'waterline' : 'overview'
+      return tracked ? 'specimen' : waterlineView ? 'waterline' : 'overview'
     }}
 }

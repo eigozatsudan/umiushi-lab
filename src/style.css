@@ -125,7 +125,7 @@ h2 { gap: 10px; font-size: 17px; letter-spacing: .035em; }
 #specimen-marker.below::after { top: auto; bottom: 100%; }
 .tap-ripple { width: 20px; height: 20px; border: 1.5px solid #dcfff8; border-radius: 50%; opacity: 0; }
 .hud, .viewport-actions, .camera-tools, #viewname, #first-tip, #saved-link { position: absolute; }
-.hud, .viewport-actions > button, #music-picker summary, #music-status, #orbit summary, #orbit div, .zoom, #viewname, #first-tip, #saved-link {
+.hud, .viewport-actions > button, #music-picker summary, #music-status, .camera-tools summary, #pause, #orbit div, .zoom, #viewname, #first-tip, #saved-link {
   display: flex; align-items: center; border-radius: 9px;
   color: white; background: #071521d9; border: 1px solid #cde9fa36; backdrop-filter: blur(8px);
 }
@@ -181,17 +181,36 @@ h2 { gap: 10px; font-size: 17px; letter-spacing: .035em; }
   padding: 7px 10px; font-size: 12px; pointer-events: none;
 }
 #music-status:empty, #music-picker[open] ~ #music-status { display: none; }
-#rotate-screen, #orbit summary { gap: 4px; padding: 0 9px; font-size: 13px; }
+#rotate-screen, .camera-tools summary { gap: 4px; padding: 0 9px; font-size: 13px; }
 #rotate-screen { margin-right: 8px; }
-#rotate-screen[aria-pressed="true"], #orbit[open] summary { color: var(--mint); background: #07322fee; border-color: #58c6b6; }
+#rotate-screen[aria-pressed="true"], .camera-tools details[open] summary, #pause.paused { color: var(--mint); background: #07322fee; border-color: #58c6b6; }
 .camera-tools { display: flex; gap: 8px; }
+#pause { width: 44px; padding: 0; }
+.camera-tools details[open] summary .icon:last-child { transform: none; }
+.settings-panel {
+  position: absolute; z-index: 2; bottom: calc(100% + 6px); right: 0;
+  width: min(292px, 100cqw - 24px); max-height: calc(100cqh - 104px); overflow-y: auto;
+  background: #0b1926f7; border: 1px solid #446071; border-radius: 12px; padding: 6px;
+  box-shadow: 0 8px 20px #04101c55; font-size: 13px;
+}
+.settings-panel div { display: flex; gap: 4px; align-items: center; }
+.settings-panel div + div { margin-top: 4px; }
+.settings-panel span { padding: 0 5px 0 3px; color: #b2c9d6; }
+.settings-panel button { flex: 1; min-width: 0; padding: 0; }
+.settings-panel [data-speed] { font-family: var(--mono); }
+.settings-panel button[aria-pressed="true"] { border-color: #58c6b6; }
+@container (max-height: 280px) {
+  .settings-panel { padding-block: 3px; }
+  .settings-panel div + div { margin-top: 2px; }
+  .settings-panel button { min-height: clamp(36px, (100cqh - 132px) / 3, 44px); }
+}
 #orbit div { position: absolute; right: 0; bottom: calc(100% + 6px); padding: 3px; gap: 3px; }
 #orbit button { min-height: 44px; width: 44px; padding: 0; }
 #orbit [value="left"] svg { transform: rotate(-90deg); }
 #orbit [value="right"] svg { transform: rotate(90deg); }
 #orbit [value="down"] svg { transform: rotate(180deg); }
 #fullscreen, .zoom button { width: 40px; padding: 0; }
-.viewport-actions > button:hover, #music-picker summary:hover, #orbit summary:hover, .zoom button:hover { color: var(--mint); background: #0c2531; }
+.viewport-actions > button:hover, #music-picker summary:hover, .camera-tools summary:hover, #pause:hover, .zoom button:hover { color: var(--mint); background: #0c2531; }
 #fullscreen:not(.expanded) .icon:nth-child(2), #fullscreen.expanded .icon:first-child { display: none; }
 .zoom { position: relative; }
 .zoom button { background: transparent; border: 0; }
@@ -229,12 +248,16 @@ h2 { gap: 10px; font-size: 17px; letter-spacing: .035em; }
 #viewport:fullscreen :is(.camera-tools,#viewname,#first-tip), .tank-expanded :is(.camera-tools,#viewname,#first-tip) {
   bottom: calc(max(6px, env(safe-area-inset-bottom)) + 32px);
 }
+@container (max-width: 515px) {
+  #viewname, #first-tip { margin-bottom: 52px; }
+  .camera-tools:has(details[open]) ~ :is(#viewname,#first-tip) { visibility: hidden; }
+}
 @container (max-width: 375px) {
-  .hud span, #rotate-screen .icon, #orbit summary .icon { display: none; }
+  .hud span, #rotate-screen .icon, .camera-tools summary .icon { display: none; }
+  .camera-tools { gap: 5px; }
   .hud { padding-inline: 6px; }
   .tank-view > #tank-controls .touch-hint { column-gap: 5px; }
-  #first-tip { max-width: calc(100% - 176px); }
-  #rotate-screen, #orbit summary { min-width: 44px; padding-inline: 6px; }
+  #rotate-screen, .camera-tools summary { min-width: 44px; padding-inline: 6px; }
   #music-picker, #rotate-screen { margin-right: 4px; }
   #music-toggle { padding-inline: 6px; gap: 4px; }
 }

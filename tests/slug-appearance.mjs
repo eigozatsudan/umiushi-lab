@@ -50,8 +50,7 @@ function silhouette(kind) {
 const blue=silhouette('blue'), anna=silhouette('anna')
 assert(silhouette('verconis')<blue && blue<anna && anna<silhouette('dancer'))
 
-// Zooming changes only the tessellation of the fine appendages. The posed
-// attachment points, including those used to frame a portrait, must not move.
+// Lowering detail must leave posed attachment and framing points intact.
 const camera=new PerspectiveCamera(35,1,.1,80)
 for (const kind of ['blue','dancer','dragon','exoptata']) {
   const model=createSeaSlug(3,kind)
@@ -70,8 +69,25 @@ for (const kind of ['blue','dancer','dragon','exoptata']) {
     assert(index.array.every(i=>i<attributes.position.count))
   }
   assert.deepEqual(model.viewSamples(),samples)
+  const buffer=model.viewSamples()
+  const first=buffer[0]
+  first.set(99,99,99)
+  buffer.push(first)
+  assert.equal(model.viewSamples(buffer),buffer)
+  assert.equal(buffer[0],first)
+  assert.deepEqual(buffer,samples)
+  const body=model.slug.children[0].geometry
+  const mobile=new Frustum()
+  camera.position.z=32
+  model.setDetail(camera,mobile)
+  assert.equal(body.index.count,full.get(body).count/4,kind+' distant mantle')
+  assert(body.index.array.every(i=>i<body.attributes.position.count))
+  assert.deepEqual(model.viewSamples(),samples)
+  camera.position.z=23
+  model.setDetail(camera,mobile)
+  assert.equal(body.index.count,full.get(body).count/4,'A small shift should retain the coarser mesh')
   camera.position.z=3
-  model.setDetail(camera)
+  model.setDetail(camera,mobile)
   for (const [geometry,index] of full) assert.equal(geometry.index,index)
   camera.position.z=25
   model.setDetail(camera)

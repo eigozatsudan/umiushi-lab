@@ -21,7 +21,8 @@ function simplifyLathe(geometry:T.BufferGeometry,part:T.LatheGeometry,step:numbe
   distantIndices.set(geometry,new T.Uint16BufferAttribute(indices,1))
 }
 
-export function createAppendageDetail(slug:T.Group) {
+export function createSpecimenDetail(slug:T.Group,body:T.BufferGeometry,distantIndex:T.BufferAttribute) {
+  const fullIndex=body.index!
   const geometries=new Set<T.BufferGeometry>()
   const appendages:T.Mesh[]=[]
   slug.traverse(part=>{
@@ -39,10 +40,12 @@ export function createAppendageDetail(slug:T.Group) {
       offscreen=outside
       for (const mesh of appendages) mesh.castShadow=!outside
     }
-    if (!levels.length) return
     // Project the 2.6-unit body length onto the view. Leave a gap between
     // thresholds so a small head lift cannot toggle the mesh every frame.
     const fraction=camera ? 1.3*slug.scale.x*camera.projectionMatrix.elements[5]/camera.position.distanceTo(slug.position) : Infinity
+    const distant=frustum && fraction<(body.index===fullIndex ? .16 : .20)
+    const index=distant ? distantIndex : fullIndex
+    if (body.index!==index) body.setIndex(index)
     const close=!outside && fraction>(detailed ? .24 : .30)
     if (detailed===close) return
     detailed=close
