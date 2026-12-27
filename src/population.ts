@@ -3,7 +3,7 @@ import {InvalidPopulationError, PopulationNumberLimitError, populationLimit, rea
   type Resident, type PopulationOperation} from './populationStore'
 
 export function setupPopulationEditor(residents:Resident[],selectedNumber:()=>number|undefined,
-  reconcile:(saved:Resident[])=>void, spacing=()=>false) {
+  reconcile:(saved:Resident[])=>void|Promise<void>, spacing=()=>false) {
   const notice=document.getElementById('population-notice')!
   const channel=typeof BroadcastChannel==='function' ? new BroadcastChannel('umiushi-population') : undefined
   const list=document.getElementById('population-editor')!
@@ -93,12 +93,13 @@ export function setupPopulationEditor(residents:Resident[],selectedNumber:()=>nu
         refresh()
         return
       }
+      // Keep successive edits in order while the new animals are being painted.
+      await reconcile(committed)
       if (edit) {
         lastEditFailed=false
         editPending=false
       } else readsPending--
       if (!editPending && !lastEditFailed) message=''
-      reconcile(committed)
       refresh()
       if (edit) channel?.postMessage('changed')
     })

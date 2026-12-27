@@ -5,6 +5,7 @@ import {createCrawl, createRestSchedule, crawlSpeed, residentCrawlScale, planCra
 import type {createAquarium} from './aquarium'
 import type {createPortraitRenderer} from './portrait'
 import type {MantlePixels} from './mantleSkin'
+import {prepareSkins} from './prepareSkins'
 import {addSkinReflections} from './waterLight'
 import {createFeedingController} from './feedingController'
 import {species, type Species} from './species'
@@ -61,15 +62,18 @@ export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof c
   const surfaceCount=residents.length-groundCount
   const initialRests=createRestSchedule(groundCount)
   let groundIndex=0, surfaceIndex=0, surfaceTime=0
-  function createSpecimen(kind:Species,number:number,position:number,rest?:number,skin?:MantlePixels):Specimen {
-    const info=species[kind]
+  function createModel(kind:Species,number:number,skin?:MantlePixels) {
     const model=createSeaSlug(number-1,kind,skin)
-    const {slug}=model
-    slug.traverse(part => {
+    model.slug.traverse(part => {
       if (!(part instanceof T.Mesh)) return
       part.castShadow = part.receiveShadow = true
       if (part.material instanceof T.MeshStandardMaterial) addSkinReflections(part.material,moonReflection)
     })
+    return model
+  }
+  function createSpecimen(kind:Species,number:number,model:ReturnType<typeof createModel>,position:number,rest?:number):Specimen {
+    const info=species[kind]
+    const {slug}=model
     const drift=kind==='dragon' ? createSurfaceDrift(slug,position,surfaceTime,aquarium.waterSurface.material.uniforms.phase) : undefined
     const crawl=drift ? undefined : createCrawl(slug,aquarium,position,rest,info.swims,groundScale)
     const phase=drift?.phase ?? position*2*Math.PI
@@ -82,12 +86,13 @@ export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof c
     return {...model, crawl, drift, phase, footPhase:phase, gait, turn:0, tailTurn:0, probe:0, id, number, info, kind}
   }
   const specimens=residents.map(({kind,number},i)=>{
+    const model=createModel(kind,number,skins?.[i])
     if (kind==='dragon') {
       const slot=Math.floor(surfaceIndex++*populationLimit/surfaceCount)
-      return createSpecimen(kind,number,(start+slot/populationLimit)%1,undefined,skins?.[i])
+      return createSpecimen(kind,number,model,(start+slot/populationLimit)%1)
     }
     const position=(start+groundIndex/groundCount)%1
-    return createSpecimen(kind,number,position,initialRests[groundIndex++],skins?.[i])
+    return createSpecimen(kind,number,model,position,initialRests[groundIndex++])
   })
   // During feeding, a fallback model may remain visible after storage recovers.
   // Only confirm it if both its number and species match the saved roster.
@@ -102,7 +107,10 @@ export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof c
   const feeding=createFeedingController(aquarium,heightAt,specimens,groundResidents,surfaceSwimmers,surfaceSwimmer,select,()=>selected)
   const {updatePose,sandTrails}=createPoseUpdater(aquarium,feeding,leaders,reduced,allowAutomaticStart)
   let pendingRoster:Resident[]|undefined
-  let spacing:{saved:Resident[], added:Specimen[], advance:(seconds:number)=>boolean, finish:()=>void}|undefined
+  let spacing:{saved:Resident[], advance:(seconds:number)=>boolean, finish:()=>void}|undefined
+  // The next edit may arrive before the ground clears or a meal finishes.
+  // Keep the expensive geometry and textures, but plan fresh patrol slots.
+  const waiting=new Map<number,{kind:Species,model:ReturnType<typeof createModel>}>()
 
   function updatePosition() {
     previousButton.disabled=nextButton.disabled=specimens.length<2
@@ -134,12 +142,18 @@ export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof c
     selectionChanged=onSelection
     rosterChanged=onRoster
     select(specimens[0])
-    refreshPopulation=setupPopulationEditor(specimens,()=>selected?.number,reconcile,()=>!!spacing)
+    refreshPopulation=setupPopulationEditor(specimens,()=>selected?.number,applyRoster,()=>!!spacing)
   }
 
   const wakeStatus=document.getElementById('wake-status')!
   let clearStatus=0
   let portraitRequest=0, portraitUrl=''
+  let portraits=new WeakMap<Specimen,Promise<Blob|null>>()
+  function restorePortrait() {
+    // Readbacks from the lost WebGL context can no longer be used.
+    portraits=new WeakMap()
+    void showPortrait()
+  }
   async function showPortrait() {
     const subject=selected, request=++portraitRequest
     if (portraitUrl) URL.revokeObjectURL(portraitUrl)
@@ -147,18 +161,27 @@ export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof c
     specimenImage.removeAttribute('src')
     if (!subject) return
     if (!subject.photo) {
-      moonReflection.value=0
-      subject.setDetail()
+      const pending=portraits
       try {
-        const photo=await takePortrait(subject.slug,subject.kind)
-        if (!photo || request!==portraitRequest) return
+        let job=pending.get(subject)
+        if (!job) {
+          moonReflection.value=0
+          subject.setDetail()
+          job=takePortrait(subject.slug,subject.kind)
+          pending.set(subject,job)
+        }
+        const photo=await job
+        if (!photo || pending!==portraits) return
         subject.photo=photo
       } catch {
         // A lost WebGL context can invalidate the pending readback.
         // The restore handler or a future selection can retry.
         return
+      } finally {
+        pending.delete(subject)
       }
     }
+    if (request!==portraitRequest) return
     portraitUrl=URL.createObjectURL(subject.photo)
     specimenImage.src=portraitUrl
   }
@@ -212,16 +235,26 @@ export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof c
       updatePosition()
     } else select(specimens[0])
   }
-  function reconcile(saved:Resident[],returningCrawler?:Crawl) {
+  async function applyRoster(saved:Resident[]) {
+    const missing=saved.filter(resident=>waiting.get(resident.number)?.kind!==resident.kind &&
+      !specimens.some(specimen=>sameResident(specimen,resident)))
+    const pixels=await prepareSkins(missing).skins
+    // An earlier spacing or feeding transition can finish while the worker runs.
+    // Match by number against the live population when committing the change.
+    reconcile(saved,undefined,pixels && new Map(missing.map(({number},i)=>[number,pixels[i]])))
+  }
+  function reconcile(saved:Resident[],returningCrawler?:Crawl,prepared?:Map<number,MantlePixels>) {
     const next=specimens.filter(specimen=>saved.some(resident=>sameResident(resident,specimen)))
     for (const specimen of next) unconfirmed.delete(specimen)
     if (pendingRoster) feeding.refreshSpongeStatus()
     pendingRoster=undefined
     if (spacing && sameRoster(saved,spacing.saved)) return
     const interrupted=!!spacing
-    if (spacing) {
-      for (const specimen of spacing.added) specimen.dispose()
-      spacing=undefined
+    spacing=undefined
+    for (const [number,{kind,model}] of waiting) {
+      if (saved.some(resident=>resident.number===number && resident.kind===kind)) continue
+      model.dispose()
+      waiting.delete(number)
     }
     if (!interrupted && sameRoster(saved,specimens)) return
     const nextScale=residentCrawlScale(saved.filter(resident=>resident.kind!=='dragon').length)
@@ -231,7 +264,9 @@ export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof c
       const position=kind==='dragon'
         ? freeSurfaceOffset(start,next.flatMap(({drift})=>drift ? [drift.offset] : []),populationLimit,surfaceTime,feeding.jelly?.meal.food.position)
         : openPosition(next.flatMap(({crawl})=>crawl ? [crawl.progress] : []))
-      const specimen=createSpecimen(kind,number,position)
+      const model=waiting.get(number)?.model ?? createModel(kind,number,prepared?.get(number))
+      waiting.set(number,{kind,model})
+      const specimen=createSpecimen(kind,number,model,position)
       added.push(specimen)
       next.push(specimen)
     }
@@ -242,6 +277,7 @@ export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof c
     const reflow=ground.length>0 && (!!addedCrawler || nextScale!==groundScale)
     const finish=()=>{
       groundScale=nextScale
+      waiting.clear()
       for (const crawl of ground) crawl.slug.scale.setScalar(nextScale)
       for (const specimen of added) scene.add(specimen.slug)
       replaceRoster(next)
@@ -258,7 +294,6 @@ export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof c
     const needsSpace=plan?.some(({crawl,delta})=>!isNew.has(crawl) && Math.abs(delta)>1e-9)
     if (active && !active.meal.onPatrol && (!plan || needsSpace)) {
       for (const [crawl,scale] of initialScales) crawl.slug.scale.setScalar(scale)
-      for (const specimen of added) specimen.dispose()
       pendingRoster=saved
       if (!plan) active.meal.returnToPatrol()
       feeding.refreshSpongeStatus(true)
@@ -275,7 +310,7 @@ export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof c
     if (duration<.001) { finish(); return }
     for (const [crawl,scale] of initialScales) crawl.slug.scale.setScalar(scale)
     let elapsed=0
-    spacing={saved,added,finish,advance(seconds) {
+    spacing={saved,finish,advance(seconds) {
       elapsed=Math.min(duration,elapsed+seconds)
       for (const specimen of added) if (specimen.drift) updatePose(specimen,seconds,!!spacing)
       const fraction=T.MathUtils.smoothstep(elapsed,0,duration)
@@ -335,7 +370,7 @@ export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof c
     if (index>=0 && specimens[index]!==selected) select(specimens[index])
     wakeSelected()
   }
-  return {connect,roots,specimens,advance,tap,showPortrait,surfaceSwimmer,feeding,
+  return {connect,roots,specimens,advance,tap,restorePortrait,surfaceSwimmer,feeding,
     get selected(){return selected},
     get observationLabel(){
       if (!selected) return 'なし'

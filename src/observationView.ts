@@ -1,26 +1,60 @@
 import * as T from 'three'
 
-// Use rendered frame intervals, excluding stills and the first frame on resume.
-// Require sustained pressure and a longer recovery to avoid resizing on a hitch.
+// Lower the live resolution in short windows of slow frames. When a recovery
+// immediately makes the tank slow again, wait longer before the next attempt.
 export function createViewResolution() {
   const direction=new T.Vector3()
-  let overhead=false, limited=false, frames=0, slow=0
+  let overhead=false, limit=Infinity
+  let frames=0, slow=0, stable=0, hitches=0
+  let recovery=90, probing=false
+  function resetSamples() {
+    frames=slow=stable=hitches=0
+  }
   return (camera:T.Camera,mobile:boolean,deviceRatio:number,photo=false,interval=0)=>{
     const normal=Math.min(deviceRatio,mobile ? 1.5 : 2)
     if (photo) return normal
     // Start at 45 degrees, return to full resolution below 38 degrees.
+    const wasOverhead=overhead
     overhead=mobile && camera.getWorldDirection(direction).y<(overhead ? -.62 : -Math.SQRT1_2)
-    if (!mobile || normal<=1) limited=false
-    if (!mobile || normal<=1 || overhead || interval>=1000) {
-      frames=slow=0
-    } else if (interval>0) {
-      if (interval>45) slow++
-      if (++frames===(limited ? 90 : 24)) {
-        limited=limited ? slow>3 : slow>=16
+    const ceiling=overhead ? Math.min(normal,1) : normal
+    if (!mobile || ceiling<=.85) {
+      limit=Infinity
+      recovery=90
+      probing=false
+      resetSamples()
+      return ceiling
+    }
+    if (overhead!==wasOverhead || interval===0 || interval>=1000) {
+      probing=false
+      resetSamples()
+    }
+    if (interval>0 && interval<1000) {
+      stable++
+      if (interval>45) {
+        slow++
+        if (++hitches>3) stable=hitches=0
+      }
+      if (stable%90===0) hitches=0
+      if (++frames===24) {
+        const current=Math.min(ceiling,limit)
+        if (slow>=16 && current>.85) {
+          limit=current>1 ? 1 : .85
+          if (probing) recovery=Math.min(1440,recovery*2)
+          probing=false
+          resetSamples()
+        }
         frames=slow=0
       }
+      if (stable>=recovery && limit<ceiling) {
+        limit=limit<1 ? 1 : Infinity
+        probing=true
+        resetSamples()
+      } else if (probing && stable>=90) {
+        recovery=90
+        probing=false
+      }
     }
-    return overhead || limited ? Math.min(normal,1) : normal
+    return Math.min(ceiling,limit)
   }
 }
 

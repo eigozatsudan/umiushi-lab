@@ -100,3 +100,28 @@ assert.equal(resolution(camera,true,3,true),1.5)
 for (let n=0;n<89;n++) assert.equal(sample(33),1)
 assert.equal(sample(33),1.5,'A stable frame rate should restore the full resolution')
 for (let n=0;n<24;n++) assert.equal(sample(n%5 ? 34 : 55),1.5)
+
+// A phone that can hold 30 fps only at the lower ratio should not resize its
+// canvas every four seconds. Returning to a fast scene must still recover.
+const adaptive=createViewResolution()
+let ratio=1.5, switches=0
+for (let elapsed=0;elapsed<60000;) {
+  const interval=ratio>1 ? 50 : 1000/30
+  const next=adaptive(camera,true,3,false,interval)
+  if (ratio!==next) switches++
+  ratio=next
+  elapsed+=interval
+}
+assert(switches<=10,'Unstable live resolution, changed '+switches+' times per minute')
+for (let n=0;n<1500;n++) ratio=adaptive(camera,true,3,false,34)
+assert.equal(ratio,1.5)
+
+camera.rotation.x=-Math.PI/2
+assert.equal(sample(0),1)
+for (let n=0;n<23;n++) assert.equal(sample(67),1)
+assert.equal(sample(67),.85,'An overloaded overhead view can reduce the live buffer further')
+assert.equal(resolution(camera,true,3,true),1.5)
+assert.equal(sample(1500),.85,'A paused tab is not a recovery sample')
+for (let n=0;n<89;n++) assert.equal(sample(34),.85)
+assert.equal(sample(34),1)
+assert.equal(resolution(camera,false,3),2)

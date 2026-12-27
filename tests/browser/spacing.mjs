@@ -115,6 +115,32 @@ try {
     manager.feeding.cancelSponge()
     return placed && !picksMeal(meal)
   }),true)
+
+  // Interrupt the reflow with another addition. #011 must keep its texture
+  // while the second worker paints only #012.
+  await page.evaluate(()=>{
+    window.paints=[]
+    window.Worker=class extends Worker {
+      postMessage(batch) {
+        this.addEventListener('message',({data})=>{
+          if (data) for (const [i,item] of data.entries()) paints.push([batch[i].number,item.pixels])
+        })
+        super.postMessage(batch)
+      }
+    }
+  })
+  for (const count of [11,12]) {
+    await page.evaluate(()=>document.querySelector('[aria-label="アオウミウシを1匹増やす"]').click())
+    await page.waitForFunction(n=>document.querySelector('#population-total').textContent.includes(n+' / '),count)
+    assert.equal(await page.locator('#population-count').textContent(),'10')
+  }
+  assert.deepEqual(await page.evaluate(()=>{
+    for (let i=0;i<1200 && manager.roots.length<12;i++) manager.advance(.1)
+    return paints.map(([number,pixels])=>{
+      const resident=manager.specimens.find(specimen=>specimen.number===number)
+      return [number,resident.slug.children[0].material.map.image.data===pixels]
+    })
+  }),[[11,true],[12,true]])
 } finally {
   await browser?.close()
   await server.close()

@@ -23,9 +23,9 @@ export function createLightingController(scene:T.Scene,renderer:T.WebGLRenderer,
   const inspectionLight = new T.PointLight(0xffe6b8,0,2.2)
   const tapHint = document.getElementById('tap-hint')!
   let lightUntil = 0
-  let lastUpdate=-Infinity
+  let refreshNext=true
   function applyLighting(mode:LightingMode) {
-    lastUpdate=-Infinity
+    refreshNext=true
     lighting=mode
     const preset = lightingPresets[mode]
     for (const button of lightingButtons) button.setAttribute('aria-pressed',String(button.value===mode))
@@ -95,9 +95,9 @@ export function createLightingController(scene:T.Scene,renderer:T.WebGLRenderer,
     }
   }
   function prepareView(camera:T.Camera,time:number,residents:readonly Specimen[],snail:T.Group,food:T.Group,force=false) {
-    // On mobile, refresh the auxiliary passes about every other frame.
-    const refresh=force || !mobile.matches || !waterLight.shadow.map || time-lastUpdate>=60
-    if (refresh) lastUpdate=time
+    // Count rendered frames so slow devices also skip every other shadow pass.
+    const refresh=force || !mobile.matches || !waterLight.shadow.map || refreshNext
+    refreshNext=!refresh
     waterLight.shadow.needsUpdate=refresh
     aquarium.reuseReflection(!refresh)
     for (const resident of residents) water.immerse(resident.slug)

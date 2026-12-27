@@ -31,18 +31,22 @@ try {
       return photo.naturalWidth
     }
     manager.connect(()=>{},()=>{})
-    document.querySelector('#next').click()
+    const next=document.querySelector('#next'), previous=document.querySelector('#previous')
+    next.click()
+    previous.click()
+    next.click()
+    const inFlight=pending.length
     // A late readback must not replace the newest photo.
     const current=await finish(1,200)
     const afterLate=await finish(0,100)
-    document.querySelector('#previous').click()
-    const cleared=!photo.hasAttribute('src')
-    const first=await finish(2,100)
-    document.querySelector('#next').click()
+    previous.click()
     await photo.decode()
-    return {current,afterLate,cleared,first,cached:photo.naturalWidth,requests:pending.length}
+    const first=photo.naturalWidth
+    next.click()
+    await photo.decode()
+    return {current,afterLate,inFlight,first,cached:photo.naturalWidth,requests:pending.length}
   })
-  assert.deepEqual(result,{current:200,afterLate:200,cleared:true,first:100,cached:200,requests:3})
+  assert.deepEqual(result,{current:200,afterLate:200,inFlight:2,first:100,cached:200,requests:2})
 } finally {
   await browser?.close()
   await server.close()

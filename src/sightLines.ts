@@ -11,8 +11,31 @@ function isVisible(object:T.Object3D|null) {
 // Only the immutable, front-facing terrain meshes use this shortcut. Moving
 // animals and plants still use Three's raycast against their current pose.
 const terrain=new WeakMap<T.Mesh,ReturnType<typeof indexMesh>>()
+type Node = {box:T.Box3, start:number, end:number, children?:[Node,Node]}
+
+// Find the first or last strip that can reach this camera. Keeping everything
+// between the two edges retains a single draw call and the original GPU buffers.
+function visibleEdge(node:Node,frustum:T.Frustum,last:boolean):number|undefined {
+  if (!frustum.intersectsBox(node.box)) return
+  if (!node.children) return last ? node.end : node.start
+  return visibleEdge(node.children[last ? 1 : 0],frustum,last) ??
+    visibleEdge(node.children[last ? 0 : 1],frustum,last)
+}
+
 export function indexTerrain(mesh:T.Mesh) {
-  terrain.set(mesh,indexMesh(mesh))
+  const tree=indexMesh(mesh)
+  terrain.set(mesh,tree)
+  const projection=new T.Matrix4(), frustum=new T.Frustum()
+  // Three invokes these hooks separately for the tank and the water mirror.
+  // Leave the complete mesh available to the shadow pass and CPU raycasts.
+  mesh.onBeforeRender=(_renderer,_scene,camera,geometry)=>{
+    projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(mesh.matrixWorld)
+    frustum.setFromProjectionMatrix(projection)
+    const start=visibleEdge(tree.root,frustum,false)
+    if (start===undefined) geometry.setDrawRange(0,0)
+    else geometry.setDrawRange(start,visibleEdge(tree.root,frustum,true)!-start)
+  }
+  mesh.onAfterRender=(_renderer,_scene,_camera,geometry)=>geometry.setDrawRange(0,Infinity)
 }
 
 export function pickVisible(picker:T.Raycaster,objects:T.Object3D[]) {
@@ -70,7 +93,6 @@ function indexMesh(mesh:T.Mesh) {
   const posed=mesh.morphTargetInfluences?.length ? new T.BufferAttribute(new Float64Array(position.count*3),3) : null
   const points=posed ?? position
   const a=new T.Vector3(), b=new T.Vector3(), c=new T.Vector3()
-  type Node = {box:T.Box3, start:number, end:number, children?:[Node,Node]}
   function partition(start:number,end:number):Node {
     const node:Node={box:new T.Box3(),start,end}
     if (end-start>24*3) {
@@ -143,7 +165,7 @@ function indexMesh(mesh:T.Mesh) {
     }
     return false
   }
-  return {update,nearest,get index(){return index},
+  return {update,nearest,get index(){return index},get root(){return root},
     blocks:(ray:T.Ray,segment:T.Box3,farSquared:number)=>intersects(root,ray,segment,farSquared)}
 }
 

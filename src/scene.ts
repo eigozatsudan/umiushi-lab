@@ -6,43 +6,12 @@ import type {CaptureObservation} from './observationJournal'
 import {createAquarium} from './aquarium'
 import {createSnail} from './snail'
 import {createFishSchool} from './fish'
-import {startupPopulation, type Resident} from './populationStore'
-import type {MantlePixels} from './mantleSkin'
+import {startupPopulation} from './populationStore'
+import {prepareSkins} from './prepareSkins'
 import {createLightingController} from './lightingController'
 import {createCameraController} from './cameraController'
 import {createViewResolution} from './observationView'
 import {createSpecimenManager} from './specimenManager'
-
-async function prepareSkins(residents:Resident[]) {
-  if (residents.length<2 || typeof Worker==='undefined') return {}
-  let worker:Worker
-  try {
-    worker=new Worker(new URL('./mantleWorker.ts',import.meta.url),{type:'module'})
-  } catch {
-    return {}
-  }
-  // Yield briefly so the browser can start fetching the worker module
-  // before the main thread is busy building the reef.
-  const started=new Promise<void>(resolve=>{
-    worker.addEventListener('message',()=>resolve(),{once:true})
-    worker.addEventListener('error',()=>resolve(),{once:true})
-    window.setTimeout(resolve,150)
-  })
-  const skins=new Promise<MantlePixels[]|undefined>(resolve=>{
-    const timer=window.setTimeout(()=>finish(),5000)
-    function finish(data?:MantlePixels[]) {
-      window.clearTimeout(timer)
-      worker.terminate()
-      resolve(data)
-    }
-    worker.onmessage=event=>{if (event.data) finish(event.data)}
-    worker.onerror=event=>{event.preventDefault();finish()}
-    worker.onmessageerror=()=>finish()
-    try { worker.postMessage(residents) } catch { finish() }
-  })
-  await started
-  return {skins}
-}
 
 export async function startScene(canvas: HTMLCanvasElement, compactLayout: MediaQueryList, onFirstFrame?:()=>void): Promise<CaptureObservation> {
   const mobile = matchMedia('(pointer: coarse), (max-width: 780px)')
@@ -54,7 +23,8 @@ export async function startScene(canvas: HTMLCanvasElement, compactLayout: Media
   const viewport = document.getElementById('viewport')!
   const surfaceSwimmers:T.Group[]=[]
   const {residents,provisional}=await startupPopulation()
-  const {skins}=await prepareSkins(residents)
+  const {started,skins}=prepareSkins(residents)
+  await started
   const aquarium=createAquarium(surfaceSwimmers)
   const lighting=createLightingController(scene,renderer,aquarium,viewport,mobile)
   const {tank,particles,heightAt}=aquarium
@@ -191,7 +161,7 @@ export async function startScene(canvas: HTMLCanvasElement, compactLayout: Media
     live.textContent=liveLabel
     live.classList.remove('paused')
     online.textContent='● SYSTEM ONLINE'
-    manager.showPortrait()
+    manager.restorePortrait()
     visibility()
   })
   visibility()

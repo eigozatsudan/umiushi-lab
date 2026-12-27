@@ -88,7 +88,8 @@ try {
   const plankton=await page.evaluate(async()=>{
     const T=await import('/@id/three')
     const {createAquarium}=await import('/src/aquarium.ts')
-    const {particles,setWaterColor,waterSurface}=createAquarium()
+    const aquarium=createAquarium()
+    const {particles,setWaterColor,waterSurface}=aquarium
     const scene=new T.Scene()
     scene.add(particles)
     const camera=new T.OrthographicCamera(-6,6,2,-2,.1,30)
@@ -107,12 +108,31 @@ try {
     }
     const day=capture('day',0),night=capture('night',0),paused=capture('night',0)
     const dusk=capture('dusk',0),restored=capture('night',0)
+    const {createLightingController}=await import('/src/lightingController.ts')
+    const lighting=createLightingController(scene,renderer,aquarium,document.getElementById('viewport'),matchMedia('all'))
+    const {shadow}=scene.children.find(child=>child.isSpotLight && child.castShadow)
+    const snail=new T.Group(), food=new T.Group()
+    function refresh(time,force=false) {
+      lighting.prepareView(camera,time,[],snail,food,force)
+      return shadow.needsUpdate
+    }
+    // The first frame has no map. Even a slow phone should reuse it on the next frame.
+    const initial=refresh(0)
+    shadow.map=new T.WebGLRenderTarget(1,1)
+    const updates=[initial,refresh(67),refresh(134),refresh(201),refresh(268),refresh(269,true)]
+    document.querySelector('.lighting-shortcuts [value=night]').click()
+    updates.push(refresh(270))
+    document.querySelector('.lighting-shortcuts [value=day]').click()
+    updates.push(refresh(271))
+    shadow.map.dispose()
     renderer.dispose()
-    return {day,night,paused,dusk,restored}
+    return {day,night,paused,dusk,restored,updates}
   })
   assert(plankton.night>plankton.day && plankton.night>plankton.dusk,JSON.stringify(plankton))
   assert.equal(plankton.night,plankton.paused)
   assert.equal(plankton.night,plankton.restored)
+  assert.deepEqual(plankton.updates.slice(0,6),[true,false,true,false,true,true])
+  assert.equal(plankton.updates.at(-1),true,'Switching to daylight must refresh the shadow immediately')
 } finally {
   await browser?.close()
   await server.close()
