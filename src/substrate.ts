@@ -2,6 +2,7 @@ import * as T from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {seaweedBeds} from './seaweed.ts'
 import {createShoreLife} from './shoreLife.ts'
+import {indexTerrain,pickVisible} from './sightLines.ts'
 import {halfWidth,halfDepth} from './tankDimensions.ts'
 
 const smooth = T.MathUtils.smoothstep
@@ -417,7 +418,7 @@ function shellFragments(floor:T.Mesh) {
   floor.updateMatrixWorld()
   return sites.map(([x,z,size,yaw],index)=>{
     ray.ray.origin.set(x,2,z)
-    const y=ray.intersectObject(floor,false)[0].point.y
+    const y=pickVisible(ray,[floor])!.point.y
     const shell=new T.PlaneGeometry(1,1,24,6)
     const {position,uv}=shell.attributes
     const colors:number[]=[]
@@ -486,6 +487,8 @@ export function createSubstrate(random: () => number) {
   const shelves=new T.Mesh(shoreRocks(),stone)
   shelves.castShadow=true
   const {floor,sites} = sandBed(rocks)
+  indexTerrain(floor)
+  indexTerrain(shelves)
   // Use the same baked gravel triangles for rendering, food, picking and contact.
   const stones=rocks.slice(3).map(mesh=>{
     mesh.updateMatrix()
@@ -494,6 +497,8 @@ export function createSubstrate(random: () => number) {
   const gravelBed=new T.Mesh(mergeGeometries([...stones,...shingle(sites),...shellFragments(floor)]),gravel)
   let sample=0
   const {colonies,reefs}=createShoreLife(shelves,()=>hash(sample++,79))
+  indexTerrain(gravelBed)
+  indexTerrain(colonies)
   const surfaces=[floor,centerRock,leftRock,rightRock,gravelBed,shelves,colonies]
   return {floor,surfaces,centerRock,leftRock,rightRock,reefs}
 }

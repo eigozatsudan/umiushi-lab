@@ -1,14 +1,26 @@
 import * as T from 'three'
 
-// Looking down through the surface shades much of the screen twice. Separate
-// thresholds keep small tilts from reallocating the drawing buffer each frame.
+// Use rendered frame intervals, excluding stills and the first frame on resume.
+// Require sustained pressure and a longer recovery to avoid resizing on a hitch.
 export function createViewResolution() {
   const direction=new T.Vector3()
-  let overhead=false
-  return (camera:T.Camera,mobile:boolean,deviceRatio:number,photo=false)=>{
-    overhead=mobile && camera.getWorldDirection(direction).y<(overhead ? -.75 : -.85)
-    const limit=mobile ? 1.5 : 2
-    return Math.min(deviceRatio,overhead && !photo ? 1 : limit)
+  let overhead=false, limited=false, frames=0, slow=0
+  return (camera:T.Camera,mobile:boolean,deviceRatio:number,photo=false,interval=0)=>{
+    const normal=Math.min(deviceRatio,mobile ? 1.5 : 2)
+    if (photo) return normal
+    // Start at 45 degrees, return to full resolution below 38 degrees.
+    overhead=mobile && camera.getWorldDirection(direction).y<(overhead ? -.62 : -Math.SQRT1_2)
+    if (!mobile || normal<=1) limited=false
+    if (!mobile || normal<=1 || overhead || interval>=1000) {
+      frames=slow=0
+    } else if (interval>0) {
+      if (interval>45) slow++
+      if (++frames===(limited ? 90 : 24)) {
+        limited=limited ? slow>3 : slow>=16
+        frames=slow=0
+      }
+    }
+    return overhead || limited ? Math.min(normal,1) : normal
   }
 }
 

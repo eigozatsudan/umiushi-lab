@@ -4,6 +4,7 @@ import type {createGroundHeight} from './ground'
 import {createCrawl, createRestSchedule, crawlSpeed, residentCrawlScale, planCrawlerSpacing} from './crawl'
 import type {createAquarium} from './aquarium'
 import type {createPortraitRenderer} from './portrait'
+import type {MantlePixels} from './mantleSkin'
 import {addSkinReflections} from './waterLight'
 import {createFeedingController} from './feedingController'
 import {species, type Species} from './species'
@@ -22,7 +23,7 @@ export type Specimen=Resident & ReturnType<typeof createSeaSlug> & {
   turn:number
   tailTurn:number
   probe:number
-  photo:string
+  photo?:Blob
   id:string
   info:typeof species[Species]
 }
@@ -45,7 +46,7 @@ function openPosition(progress:number[]) {
 export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof createAquarium>,
   heightAt:ReturnType<typeof createGroundHeight>,surfaceSwimmers:T.Group[],residents:Resident[],
   moonReflection:T.Uniform<number>,takePortrait:ReturnType<typeof createPortraitRenderer>,reduced:MediaQueryList,
-  provisional=false) {
+  provisional=false,skins?:MantlePixels[]) {
   const selector=document.querySelector<HTMLSelectElement>('#specimen-select')!
   const selectionCaption=document.getElementById('selection-caption')!
   const previousButton=document.querySelector<HTMLButtonElement>('#previous')!
@@ -60,9 +61,9 @@ export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof c
   const surfaceCount=residents.length-groundCount
   const initialRests=createRestSchedule(groundCount)
   let groundIndex=0, surfaceIndex=0, surfaceTime=0
-  function createSpecimen(kind:Species,number:number,position:number,rest?:number):Specimen {
+  function createSpecimen(kind:Species,number:number,position:number,rest?:number,skin?:MantlePixels):Specimen {
     const info=species[kind]
-    const model=createSeaSlug(number-1,kind)
+    const model=createSeaSlug(number-1,kind,skin)
     const {slug}=model
     slug.traverse(part => {
       if (!(part instanceof T.Mesh)) return
@@ -78,15 +79,15 @@ export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof c
     if (crawl) model.settleOnGround(heightAt)
     drift?.settle(model.footPosition)
     const id='#'+String(number).padStart(3,'0')
-    return {...model, crawl, drift, phase, footPhase:phase, gait, turn:0, tailTurn:0, probe:0, photo:'', id, number, info, kind}
+    return {...model, crawl, drift, phase, footPhase:phase, gait, turn:0, tailTurn:0, probe:0, id, number, info, kind}
   }
-  const specimens=residents.map(({kind,number})=>{
+  const specimens=residents.map(({kind,number},i)=>{
     if (kind==='dragon') {
       const slot=Math.floor(surfaceIndex++*populationLimit/surfaceCount)
-      return createSpecimen(kind,number,(start+slot/populationLimit)%1)
+      return createSpecimen(kind,number,(start+slot/populationLimit)%1,undefined,skins?.[i])
     }
     const position=(start+groundIndex/groundCount)%1
-    return createSpecimen(kind,number,position,initialRests[groundIndex++])
+    return createSpecimen(kind,number,position,initialRests[groundIndex++],skins?.[i])
   })
   // During feeding, a fallback model may remain visible after storage recovers.
   // Only confirm it if both its number and species match the saved roster.
@@ -138,18 +139,32 @@ export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof c
 
   const wakeStatus=document.getElementById('wake-status')!
   let clearStatus=0
-  function showPortrait() {
-    if (!selected) return
-    moonReflection.value=0
-    if (!selected.photo) {
-      selected.setDetail()
-      selected.photo=takePortrait(selected.slug,selected.kind)
+  let portraitRequest=0, portraitUrl=''
+  async function showPortrait() {
+    const subject=selected, request=++portraitRequest
+    if (portraitUrl) URL.revokeObjectURL(portraitUrl)
+    portraitUrl=''
+    specimenImage.removeAttribute('src')
+    if (!subject) return
+    if (!subject.photo) {
+      moonReflection.value=0
+      subject.setDetail()
+      try {
+        const photo=await takePortrait(subject.slug,subject.kind)
+        if (!photo || request!==portraitRequest) return
+        subject.photo=photo
+      } catch {
+        // A lost WebGL context can invalidate the pending readback.
+        // The restore handler or a future selection can retry.
+        return
+      }
     }
-    if (selected.photo) specimenImage.src=selected.photo
-    else specimenImage.removeAttribute('src')
+    portraitUrl=URL.createObjectURL(subject.photo)
+    specimenImage.src=portraitUrl
   }
   function select(specimen:Specimen|undefined){
     selected=specimen
+    void showPortrait()
     selector.disabled=!selected
     document.querySelector<HTMLButtonElement>('#focus')!.disabled=!selected
     document.querySelector<HTMLButtonElement>('#wake')!.disabled=!selected
@@ -162,7 +177,6 @@ export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof c
       updatePosition()
       movementLabel.textContent='—'
       selectionCaption.textContent='個体なし'
-      specimenImage.removeAttribute('src')
       document.querySelector('.spec h2')!.textContent='ウミウシはいません'
       document.querySelector('.spec .latin')!.textContent=''
       document.getElementById('body-color')!.textContent='—'
@@ -177,7 +191,6 @@ export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof c
       if (i) selectionCaption.append('・',document.createElement('wbr'))
       selectionCaption.append(part)
     })
-    showPortrait()
     specimenImage.alt=selected.info.name+'の模型'
     document.querySelector('.spec h2')!.textContent=selected.info.name
     document.querySelector('.spec .latin')!.textContent=selected.info.latin

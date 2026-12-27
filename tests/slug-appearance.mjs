@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {Box3,PerspectiveCamera,Vector3} from 'three'
+import {Box3,Frustum,Matrix4,PerspectiveCamera,Vector3} from 'three'
 import {createSeaSlug} from '../src/seaSlug.ts'
 import {createSlugBody} from '../src/slugBody.ts'
 
@@ -77,6 +77,27 @@ for (const kind of ['blue','dancer','dragon','exoptata']) {
   model.setDetail(camera)
   model.setDetail()
   assert.equal(count(),near,'Portraits always use close-up detail')
+  const limbs=[]
+  model.slug.traverse(mesh=>{
+    if (!mesh.isMesh) return
+    mesh.castShadow=true
+    if (mesh.parent!==model.slug) limbs.push(mesh)
+  })
+  const frustum=new Frustum()
+  function frame(x) {
+    camera.position.set(x,0,3)
+    camera.updateMatrixWorld()
+    frustum.setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
+    model.setDetail(camera,frustum)
+  }
+  frame(10)
+  assert(model.slug.children[0].castShadow)
+  assert(limbs.length && limbs.every(mesh=>!mesh.castShadow))
+  frame(0)
+  assert(limbs.every(mesh=>mesh.castShadow))
+  frame(10)
+  model.setDetail()
+  assert(limbs.every(mesh=>mesh.castShadow),'Portraits must restore the appendage shadows')
   model.dispose()
 }
 

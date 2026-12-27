@@ -6,21 +6,55 @@ import type {CaptureObservation} from './observationJournal'
 import {createAquarium} from './aquarium'
 import {createSnail} from './snail'
 import {createFishSchool} from './fish'
-import {startupPopulation} from './populationStore'
+import {startupPopulation, type Resident} from './populationStore'
+import type {MantlePixels} from './mantleSkin'
 import {createLightingController} from './lightingController'
 import {createCameraController} from './cameraController'
 import {createViewResolution} from './observationView'
 import {createSpecimenManager} from './specimenManager'
 
+async function prepareSkins(residents:Resident[]) {
+  if (residents.length<2 || typeof Worker==='undefined') return {}
+  let worker:Worker
+  try {
+    worker=new Worker(new URL('./mantleWorker.ts',import.meta.url),{type:'module'})
+  } catch {
+    return {}
+  }
+  // Yield briefly so the browser can start fetching the worker module
+  // before the main thread is busy building the reef.
+  const started=new Promise<void>(resolve=>{
+    worker.addEventListener('message',()=>resolve(),{once:true})
+    worker.addEventListener('error',()=>resolve(),{once:true})
+    window.setTimeout(resolve,150)
+  })
+  const skins=new Promise<MantlePixels[]|undefined>(resolve=>{
+    const timer=window.setTimeout(()=>finish(),5000)
+    function finish(data?:MantlePixels[]) {
+      window.clearTimeout(timer)
+      worker.terminate()
+      resolve(data)
+    }
+    worker.onmessage=event=>{if (event.data) finish(event.data)}
+    worker.onerror=event=>{event.preventDefault();finish()}
+    worker.onmessageerror=()=>finish()
+    try { worker.postMessage(residents) } catch { finish() }
+  })
+  await started
+  return {skins}
+}
+
 export async function startScene(canvas: HTMLCanvasElement, compactLayout: MediaQueryList, onFirstFrame?:()=>void): Promise<CaptureObservation> {
   const mobile = matchMedia('(pointer: coarse), (max-width: 780px)')
-  const renderer = new T.WebGLRenderer({canvas, alpha:true, antialias:true, powerPreference:'low-power'})
+  const renderer = new T.WebGLRenderer({canvas, alpha:true, antialias:!mobile.matches, powerPreference:'low-power'})
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
   renderer.setClearColor(0,0)
   const scene = new T.Scene()
   const viewport = document.getElementById('viewport')!
   const surfaceSwimmers:T.Group[]=[]
+  const {residents,provisional}=await startupPopulation()
+  const {skins}=await prepareSkins(residents)
   const aquarium=createAquarium(surfaceSwimmers)
   const lighting=createLightingController(scene,renderer,aquarium,viewport,mobile)
   const {tank,particles,heightAt}=aquarium
@@ -39,30 +73,31 @@ export async function startScene(canvas: HTMLCanvasElement, compactLayout: Media
   fishToggle.setAttribute('aria-pressed',String(showFish))
   fishToggle.onclick=()=>{
     showFish=!showFish
-    if (showFish) fish.advance(0,manager.specimens,reduced.matches)
     fishToggle.setAttribute('aria-pressed',String(showFish))
     try { localStorage.setItem(fishKey,String(showFish)) } catch { /* Keep the choice for this visit. */ }
   }
   const reduced=matchMedia('(prefers-reduced-motion: reduce)')
-  const {residents,provisional}=await startupPopulation()
   const manager=createSpecimenManager(scene,aquarium,heightAt,surfaceSwimmers,residents,
-    lighting.moonReflection,lighting.takePortrait,reduced,provisional)
+    lighting.moonReflection,lighting.takePortrait,reduced,provisional,await skins)
   scene.add(tank,...manager.roots,lighting.room.group)
   const view=createCameraController(renderer,aquarium,heightAt,snail.group,manager,reduced,compactLayout)
   const {camera,waterBounds}=view
   const viewResolution=createViewResolution()
   let running=false, inView=true
 
-  function renderView(time:number,photo=false) {
-    const ratio=viewResolution(camera,mobile.matches,devicePixelRatio,photo)
+  function renderView(time:number,photo=false,interval=0) {
+    const ratio=viewResolution(camera,mobile.matches,devicePixelRatio,photo,interval)
     if (renderer.getPixelRatio()!==ratio) renderer.setPixelRatio(ratio)
     particles.material.uniforms.pixelRatio.value=ratio
     const following=view.mode==='specimen'
-    fish.group.visible=showFish && !following
+    const visible=showFish && !following
+    const fishChanged=visible!==fish.group.visible
+    if (fishChanged && visible) fish.advance(0,manager.specimens,reduced.matches)
+    fish.group.visible=visible
     if (fishToggle.disabled!==following) fishToggle.disabled=following
-    aquarium.seaweed.setDetail(camera)
-    for (const specimen of manager.specimens) specimen.setDetail(camera)
-    lighting.prepareView(camera,time,manager.specimens,snail.group,manager.feeding.food)
+    const frustum=aquarium.seaweed.setDetail(camera)
+    for (const specimen of manager.specimens) specimen.setDetail(camera,mobile.matches && !photo ? frustum : undefined)
+    lighting.prepareView(camera,time,manager.specimens,snail.group,manager.feeding.food,interval===0 || fishChanged)
     view.updateMarker()
     renderer.render(scene,camera)
     if (onFirstFrame && !renderer.getContext().isContextLost()) {
@@ -73,8 +108,8 @@ export async function startScene(canvas: HTMLCanvasElement, compactLayout: Media
   }
   manager.connect(()=>{
     view.selectionChanged()
-    // Present the live view in the same turn as the offscreen portrait.
-    if ((running || onFirstFrame) && !renderer.getContext().isContextLost()) renderView(performance.now())
+    // Further selections are drawn by the regular loop, once per frame.
+    if (onFirstFrame && !renderer.getContext().isContextLost()) renderView(performance.now())
   },view.rosterChanged)
 
   const ripple=document.createElement('span')
@@ -110,18 +145,19 @@ export async function startScene(canvas: HTMLCanvasElement, compactLayout: Media
   let previous=0
   function frame(time:number){
     if(time-previous < (mobile.matches?32:15))return
-    const seconds=previous===0?0:Math.min((time-previous)/1000,.1)
+    const interval=previous===0 ? 0 : time-previous
+    const seconds=Math.min(interval/1000,.1)
     previous=time
     if (!reduced.matches) aquarium.waterSurface.material.uniforms.phase.value+=seconds*.54
     manager.advance(seconds)
     view.advance(seconds)
-    if (showFish) fish.advance(seconds,manager.specimens,reduced.matches)
+    if (showFish && view.mode!=='specimen') fish.advance(seconds,manager.specimens,reduced.matches)
     if (!reduced.matches) {
       snail.advance(seconds)
       aquarium.seaweed.advance(seconds)
       lighting.advance(seconds)
     }
-    renderView(time)
+    renderView(time,false,interval)
   }
   function visibility(){
     const active=inView && !document.hidden && !document.querySelector('dialog[open]') &&

@@ -12,9 +12,32 @@ try {
   })
   const errors=[]
   page.on('pageerror',error=>errors.push(error.message))
+  await page.addInitScript(()=>{
+    // Isolate the angle threshold from the adaptive limit. The software GPU
+    // can take hundreds of ms to draw a frame even with a stationary camera.
+    const request=window.requestAnimationFrame.bind(window)
+    let time=0, previous=-1
+    window.requestAnimationFrame=callback=>request(stamp=>{
+      if (stamp!==previous) {
+        previous=stamp
+        time+=34
+      }
+      callback(time)
+    })
+    window.Worker=class extends Worker {
+      constructor(url,options) {
+        super(url,options)
+        this.addEventListener('message',event=>{
+          if (event.data?.[0]?.pixels instanceof Uint8Array) window.painted=event.data.length
+        })
+      }
+    }
+  })
   await page.goto('http://127.0.0.1:'+server.httpServer.address().port)
   await page.locator('#tank-status').waitFor({state:'detached',timeout:90000})
   const tank=page.locator('#tank')
+  assert.equal(await page.evaluate(()=>window.painted),9,'The worker should prepare the starting roster')
+  assert.equal(await tank.evaluate(el=>el.getContext('webgl2').getContextAttributes().antialias),false)
   const resolution=ratio=>page.waitForFunction(ratio=>{
     const canvas=document.querySelector('#tank')
     return canvas.width===Math.floor(canvas.clientWidth*ratio) && canvas.height===Math.floor(canvas.clientHeight*ratio)
@@ -35,7 +58,11 @@ try {
 
   await page.locator('#orbit summary').tap()
   await page.locator('#orbit [value=up]').evaluate(button=>{
-    for (let i=0;i<5;i++) button.click()
+    for (let i=0;i<2;i++) button.click()
+  })
+  await resolution(1)
+  await page.locator('#orbit [value=up]').evaluate(button=>{
+    for (let i=0;i<3;i++) button.click()
   })
   await resolution(1)
   assert.deepEqual(await tank.boundingBox(),bounds,'Reducing the buffer must not resize the tank')
@@ -46,6 +73,7 @@ try {
   await page.waitForFunction(()=>document.querySelector('.enlarge-photo img')?.naturalWidth===480)
   await page.locator('#reset').tap()
   await resolution(1.5)
+  await page.waitForFunction(()=>document.querySelector('#specimen').naturalWidth>0)
   assert.deepEqual(errors,[])
 } finally {
   await browser?.close()

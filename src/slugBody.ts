@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {appendLeafVertex} from './leafSlug.ts'
-import {createMantleSkin, mantleRoughness} from './mantleSkin.ts'
+import {createMantleSkin, mantleRoughness, type MantlePixels} from './mantleSkin.ts'
 import type {Species} from './species.ts'
 
 // Breadth of the mantle, height of the back and depth of the folds above the foot.
@@ -11,7 +11,7 @@ const profiles = {
   dancer:   {breadth:1.44,height:.89,  fold:.14,  waves:18},
 }
 
-export function createSlugBody(variant:number,species:Species) {
+export function createSlugBody(variant:number,species:Species,skin?:MantlePixels) {
   const dancer=species==='dancer'
   const pos: number[] = [], uvs: number[] = [], indices: number[] = []
   const surface=species==='dragon'
@@ -204,7 +204,7 @@ export function createSlugBody(variant:number,species:Species) {
   const rimPhases=[0,2*Math.PI/3,4*Math.PI/3]
   if (skirt) for (const phase of rimPhases) addPose(phase,'rim')
   const body = new T.Mesh(geometry, new T.MeshStandardMaterial({
-    ...createMantleSkin(variant,species), bumpScale:skirt ? .92 : .16,
+    ...createMantleSkin(variant,species,skin), bumpScale:skirt ? .92 : .16,
     roughness:surface ? .76 : leaf ? .98 : dancer ? .87 : .86, roughnessMap:mantleRoughness, side:T.DoubleSide,
   }))
   return {body,geometry,position,normal,rings,slices,chin,rhythm,skirt,surface,dancer,

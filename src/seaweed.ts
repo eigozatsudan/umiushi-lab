@@ -312,6 +312,7 @@ export function createSeaweed(surfaceAt:(x:number,z:number)=>number, random: () 
       if (fraction<.28 || !frustum.intersectsSphere(bounds)) mesh.geometry.setIndex(far)
       else if (fraction>.34) mesh.geometry.setIndex(near)
     }
+    return frustum
   }
   let elapsed = 0
   function advance(seconds: number) {

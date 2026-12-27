@@ -125,13 +125,11 @@ export function createFeedingController(aquarium:ReturnType<typeof createAquariu
     button.onclick=()=>{
       // Prefer a clear patch so the sponge doesn't appear under a resting animal.
       const spots=[rock.position]
-      const probe=new T.Raycaster(undefined,new T.Vector3(0,-1,0))
       for (let i=0;i<8;i++) {
         const a=i*Math.PI/4
         const point=rock.localToWorld(new T.Vector3(.55*Math.cos(a),0,.55*Math.sin(a)))
-        probe.ray.origin.set(point.x,4,point.z)
-        const hit=probe.intersectObjects(aquarium.surfaces)[0]
-        if (hit?.object===rock) spots.push(hit.point)
+        const contact=heightAt.contactAt(point.x,point.z)
+        if (contact.mesh===rock) spots.push(point.setY(contact.height))
       }
       const occupied=(point:T.Vector3)=>groundResidents.some(resident=>
         Math.hypot(point.x-resident.position.x,point.z-resident.position.z)<residentRadius(resident)+.30)

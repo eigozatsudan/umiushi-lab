@@ -23,17 +23,27 @@ function simplifyLathe(geometry:T.BufferGeometry,part:T.LatheGeometry,step:numbe
 
 export function createAppendageDetail(slug:T.Group) {
   const geometries=new Set<T.BufferGeometry>()
+  const appendages:T.Mesh[]=[]
   slug.traverse(part=>{
-    if (part instanceof T.Mesh && distantIndices.has(part.geometry)) geometries.add(part.geometry)
+    if (!(part instanceof T.Mesh)) return
+    if (part.parent!==slug) appendages.push(part)
+    if (distantIndices.has(part.geometry)) geometries.add(part.geometry)
   })
   const levels=Array.from(geometries,geometry=>({geometry,near:geometry.index!,far:distantIndices.get(geometry)!}))
-  let detailed=true
-  return (camera?:T.PerspectiveCamera)=>{
+  const bounds=new T.Sphere()
+  let detailed=true, offscreen=false
+  return (camera?:T.PerspectiveCamera,frustum?:T.Frustum)=>{
+    // Keep the body's shadow even when only its shadow reaches the viewport.
+    const outside=!!frustum && !frustum.intersectsSphere(bounds.set(slug.position,2.2*slug.scale.x))
+    if (offscreen!==outside) {
+      offscreen=outside
+      for (const mesh of appendages) mesh.castShadow=!outside
+    }
     if (!levels.length) return
     // Project the 2.6-unit body length onto the view. Leave a gap between
     // thresholds so a small head lift cannot toggle the mesh every frame.
     const fraction=camera ? 1.3*slug.scale.x*camera.projectionMatrix.elements[5]/camera.position.distanceTo(slug.position) : Infinity
-    const close=fraction>(detailed ? .24 : .30)
+    const close=!outside && fraction>(detailed ? .24 : .30)
     if (detailed===close) return
     detailed=close
     for (const {geometry,near,far} of levels) geometry.setIndex(close ? near : far)

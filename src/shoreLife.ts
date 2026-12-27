@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {footprintPlanes} from './ground.ts'
+import {pickVisible} from './sightLines.ts'
 
 // Fine pits with raised rims catch the light on both the sponges and coral.
 function porousSurface(random:()=>number) {
@@ -37,7 +38,7 @@ export function createShoreLife(shelves:T.Mesh, random:()=>number) {
     // Retain each colony's footprint even though they share one draw call.
     starts.push(positions.length/3)
     probe.ray.origin.set(x,3,z)
-    const hit=probe.intersectObject(shelves,false)[0]
+    const hit=pickVisible(probe,[shelves])
     if (!hit) throw new Error('Missing rock under colony')
     return hit.point
   }

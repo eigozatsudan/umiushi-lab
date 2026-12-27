@@ -286,19 +286,29 @@ function paintMantle(variant:number,species:Species,relief?:Float32Array,heights
       }
     }
   }
+  return pixels
+}
+
+function pigmentMap(pixels:Uint8Array) {
   const texture = new T.DataTexture(pixels,width,height)
   texture.colorSpace = T.SRGBColorSpace
   return filtered(texture)
 }
 
 export function createMantleTexture(variant=0,species:Species='blue',relief=mantleRelief(variant,species)) {
-  return paintMantle(variant,species,relief)
+  return pigmentMap(paintMantle(variant,species,relief))
 }
 
-export function createMantleSkin(variant:number,species:Species) {
+export function createMantlePixels(variant:number,species:Species) {
   const relief=mantleRelief(variant,species)
   const heights=relief && new Uint8ClampedArray(width*height)
-  const map=paintMantle(variant,species,relief,heights)
+  return {pixels:paintMantle(variant,species,relief,heights),heights}
+}
+export type MantlePixels=ReturnType<typeof createMantlePixels>
+
+export function createMantleSkin(variant:number,species:Species,prepared=createMantlePixels(variant,species)) {
+  const {pixels,heights}=prepared
+  const map=pigmentMap(pixels)
   if (!heights) return {map,bumpMap:skinGrain}
   const bumpMap=filtered(new T.DataTexture(new Uint8Array(heights.buffer),width,height,T.RedFormat))
   return {map,bumpMap}

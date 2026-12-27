@@ -22,16 +22,15 @@ export function createPortraitRenderer(renderer: T.WebGLRenderer, lights: T.Ligh
   const width = 512, height = 240
   const camera = new T.PerspectiveCamera(26,width/height,.1,50)
   const target = new T.WebGLRenderTarget(width,height,{colorSpace:T.SRGBColorSpace})
-  const pixels = new Uint8Array(width*height*4)
   const canvas = document.createElement('canvas')
   canvas.width = width
   canvas.height = height
   const context = canvas.getContext('2d')!
   const image = context.createImageData(width,height)
 
-  return (specimen: T.Group, kind:Species) => {
+  return async (specimen:T.Group,kind:Species):Promise<Blob|null> => {
     const gl = renderer.getContext()
-    if (gl.isContextLost()) return ''
+    if (gl.isContextLost()) return null
     const model = specimen.clone()
     model.position.set(0,0,0)
     // Standardize the heading while keeping the surface drifter belly-up.
@@ -61,15 +60,20 @@ export function createPortraitRenderer(renderer: T.WebGLRenderer, lights: T.Ligh
     camera.position.copy(direction).multiplyScalar(distance)
 
     const previous = renderer.getRenderTarget()
+    // Each in-flight selection owns its readback. Restore the tank immediately
+    // so the next live frame can run while the GPU finishes this portrait.
+    const pixels=new Uint8Array(width*height*4)
+    let ready
     try {
       renderer.setRenderTarget(target)
       renderer.render(stage,camera)
-      renderer.readRenderTargetPixels(target,0,0,width,height,pixels)
-      if (gl.isContextLost()) return ''
+      ready=renderer.readRenderTargetPixelsAsync(target,0,0,width,height,pixels)
     } finally {
       renderer.setRenderTarget(previous)
       stage.remove(model)
     }
+    await ready
+    if (gl.isContextLost()) return null
     // WebGL reads from the bottom row; ImageData starts at the top.
     const stride = width*4
     let left=width, right=-1, top=height, bottom=-1
@@ -84,12 +88,12 @@ export function createPortraitRenderer(renderer: T.WebGLRenderer, lights: T.Ligh
         bottom=Math.max(bottom,row)
       }
     }
-    if (right<left) return ''
+    if (right<left) return null
     const bodyWidth=right-left+1, bodyHeight=bottom-top+1
     const padX=Math.ceil(bodyWidth*.10), padY=Math.ceil(bodyHeight*.10)
     canvas.width=bodyWidth+2*padX
     canvas.height=bodyHeight+2*padY
     context.putImageData(image,padX-left,padY-top)
-    return canvas.toDataURL()
+    return new Promise(resolve=>canvas.toBlob(resolve))
   }
 }

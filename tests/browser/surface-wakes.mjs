@@ -15,7 +15,7 @@ try {
     const {createControls,waterlinePolarLimit}=await import('/src/controls.ts')
     const {WebGLRenderer,OrthographicCamera,PerspectiveCamera,Scene,Group,Color,Mesh,PlaneGeometry,MeshBasicMaterial}=await import('/@id/three')
     const swimmers=[]
-    const {waterSurface,setWaterlineView}=createAquarium(swimmers)
+    const {waterSurface,setWaterlineView,reuseReflection}=createAquarium(swimmers)
     const renderer=new WebGLRenderer()
     const width=256,height=128
     renderer.setSize(width,height)
@@ -79,11 +79,20 @@ try {
       return centerGreen(0x00ff00)-centerGreen(0x000000)
     }
     const grazing=reflectedGreenAfterStep(), middle=reflectedGreenAfterStep(), steep=reflectedGreenAfterStep()
+    renderer.domElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp'}))
+    renderer.domElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp'}))
+    const fresh=centerGreen(0x00ff00)
+    reuseReflection(true)
+    const cached=centerGreen(0)
+    eye.position.x+=.3
+    const moved=centerGreen(0)
     controls.dispose()
     renderer.dispose()
-    return {leftChanges,rightChanges,grazing,middle,steep}
+    return {leftChanges,rightChanges,grazing,middle,steep,fresh,cached,moved}
   })
   assert(result.leftChanges>0 && result.rightChanges>0,'Both animals must produce visible waves')
+  assert(result.cached===result.fresh && result.moved<result.cached-20,
+    'Reflection reuse must stop as soon as the camera moves: '+JSON.stringify(result))
   assert(result.grazing>result.middle+20 && result.middle>result.steep+10 && result.steep<5,
     'Tank reflection must fade to a clear view within the waterline controls: '+JSON.stringify(result))
 } finally {

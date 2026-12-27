@@ -23,7 +23,9 @@ export function createLightingController(scene:T.Scene,renderer:T.WebGLRenderer,
   const inspectionLight = new T.PointLight(0xffe6b8,0,2.2)
   const tapHint = document.getElementById('tap-hint')!
   let lightUntil = 0
+  let lastUpdate=-Infinity
   function applyLighting(mode:LightingMode) {
+    lastUpdate=-Infinity
     lighting=mode
     const preset = lightingPresets[mode]
     for (const button of lightingButtons) button.setAttribute('aria-pressed',String(button.value===mode))
@@ -59,6 +61,8 @@ export function createLightingController(scene:T.Scene,renderer:T.WebGLRenderer,
   applyLighting('day')
   scene.add(ambient,light,waterLight,waterLight.target,inspectionLight)
   const portrait = createPortraitRenderer(renderer,[ambient,light,waterLight])
+  // The portrait has its own light and always needs a fresh shadow.
+  waterLight.shadow.autoUpdate=false
   function takePortrait(...args:Parameters<typeof portrait>) {
     water.immerse(args[0])
     water.active.value=false
@@ -90,7 +94,12 @@ export function createLightingController(scene:T.Scene,renderer:T.WebGLRenderer,
       }
     }
   }
-  function prepareView(camera:T.Camera,time:number,residents:readonly Specimen[],snail:T.Group,food:T.Group) {
+  function prepareView(camera:T.Camera,time:number,residents:readonly Specimen[],snail:T.Group,food:T.Group,force=false) {
+    // On mobile, refresh the auxiliary passes about every other frame.
+    const refresh=force || !mobile.matches || !waterLight.shadow.map || time-lastUpdate>=60
+    if (refresh) lastUpdate=time
+    waterLight.shadow.needsUpdate=refresh
+    aquarium.reuseReflection(!refresh)
     for (const resident of residents) water.immerse(resident.slug)
     for (const meal of food.children) water.immerse(meal)
     water.immerse(snail)

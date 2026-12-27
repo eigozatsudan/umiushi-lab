@@ -1,7 +1,7 @@
 import * as T from 'three'
 import {createLeafRhinophore} from './leafSlug.ts'
 import {disposeMeshGroup} from './disposeMeshGroup.ts'
-import {skinGrain} from './mantleSkin.ts'
+import {skinGrain, type MantlePixels} from './mantleSkin.ts'
 import {createRhinophore, createTentacle, createGillPlume, createCerataFan, createOralLobe, createAppendageDetail} from './slugDetails.ts'
 
 import {createSlugBody} from './slugBody.ts'
@@ -9,9 +9,9 @@ import {createGroundContact, type Contact} from './groundContact.ts'
 import {blueBiteReach, type Species} from './species.ts'
 
 // Keep the model root separate from its local deformation for future GLB models.
-export function createSeaSlug(variant = 0, species: Species = 'blue') {
+export function createSeaSlug(variant = 0, species: Species = 'blue', pixels?:MantlePixels) {
   const slug = new T.Group()
-  const model=createSlugBody(variant,species)
+  const model=createSlugBody(variant,species,pixels)
   const {body,geometry,position,rings,slices,rhythm,skirt,dancer,rimStart,rimPhases}=model
   const leaf=species==='leaf', surface=species==='dragon'
   const cerata=surface || species==='exoptata'

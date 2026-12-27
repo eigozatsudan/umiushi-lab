@@ -144,10 +144,19 @@ function createWaterSurface(glass:ReturnType<typeof createGlass>, swimmers:T.Gro
   surface.rotation.x=Math.PI/2
   surface.position.y=waterLevel
   const renderReflection=surface.onBeforeRender.bind(surface)
+  let reuse=false, reflected=false
+  const lastEye=new T.Matrix4(),lastProjection=new T.Matrix4()
   surface.onBeforeRender=(renderer,scene,camera,geometry,drawMaterial,group)=>{
     const fromBelow=camera.position.y<surface.position.y
     const underwater=fromBelow && waterlineView.value>0
-    if (underwater) renderReflection(renderer,scene,camera,geometry,drawMaterial,group)
+    // A cached reflection is only valid for the camera that projected it.
+    if (underwater && (!reuse || !reflected || !lastEye.equals(camera.matrixWorld) ||
+        !lastProjection.equals(camera.projectionMatrix))) {
+      renderReflection(renderer,scene,camera,geometry,drawMaterial,group)
+      lastEye.copy(camera.matrixWorld)
+      lastProjection.copy(camera.projectionMatrix)
+    }
+    reflected=underwater
     material.uniforms.swimmerCount.value=swimmers.length
     let strength=underwater ? .85 : 0
     for (let i=0;i<swimmers.length;i++) {
@@ -171,7 +180,7 @@ function createWaterSurface(glass:ReturnType<typeof createGlass>, swimmers:T.Gro
     }
     renderer.copyFramebufferToTexture(texture)
   }
-  return surface
+  return {waterSurface:surface,reuseReflection:(active:boolean)=>{reuse=active}}
 }
 
 export function createAquarium(swimmers:T.Group[] = []) {
@@ -185,7 +194,7 @@ export function createAquarium(swimmers:T.Group[] = []) {
   tank.add(seaweed.group)
   const glass=createGlass()
   const {phase,waterlineView,nightGlass}=glass.uniforms
-  const waterSurface=createWaterSurface(glass,swimmers)
+  const {waterSurface,reuseReflection}=createWaterSurface(glass,swimmers)
   tank.add(glass.back,glass.front,waterSurface)
   function setWaterlineView(active:boolean) {
     waterlineView.value=active ? 1 : 0
@@ -251,6 +260,6 @@ export function createAquarium(swimmers:T.Group[] = []) {
     `,
   }))
   tank.add(particles)
-  return {tank,particles,waterSurface,setWaterColor:glass.setWaterColor,setWaterlineView,
+  return {tank,particles,waterSurface,reuseReflection,setWaterColor:glass.setWaterColor,setWaterlineView,
     seaweed,feedingObstacles:{canopies:seaweed.canopies,reefs},floor,surfaces,heightAt,centerRock,leftRock,rightRock}
 }

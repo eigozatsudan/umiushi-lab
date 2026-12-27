@@ -8,8 +8,27 @@ function isVisible(object:T.Object3D|null) {
   return true
 }
 
+// Only the immutable, front-facing terrain meshes use this shortcut. Moving
+// animals and plants still use Three's raycast against their current pose.
+const terrain=new WeakMap<T.Mesh,ReturnType<typeof indexMesh>>()
+export function indexTerrain(mesh:T.Mesh) {
+  terrain.set(mesh,indexMesh(mesh))
+}
+
 export function pickVisible(picker:T.Raycaster,objects:T.Object3D[]) {
-  return picker.intersectObjects(objects,true).find(hit=>isVisible(hit.object))
+  const hits:T.Intersection[]=[]
+  const dynamic:T.Object3D[]=[]
+  for (const object of objects) {
+    if (!isVisible(object)) continue
+    const tree=object instanceof T.Mesh && terrain.get(object)
+    if (tree && !object.children.length && object.material.side===T.FrontSide) {
+      if (object.layers.test(picker.layers)) {
+        const hit=tree.nearest(picker)
+        if (hit) hits.push(hit)
+      }
+    } else dynamic.push(object)
+  }
+  return picker.intersectObjects(dynamic,true,hits).find(hit=>isVisible(hit.object))
 }
 
 // A narrow mantle can be only a few pixels tall in the full tank. When
@@ -88,6 +107,30 @@ function indexMesh(mesh:T.Mesh) {
   update()
 
   const hit=new T.Vector3()
+  function nearest(picker:T.Raycaster) {
+    const ray=picker.ray.clone().applyMatrix4(new T.Matrix4().copy(mesh.matrixWorld).invert())
+    let closest:T.Intersection|undefined
+    function visit(node:Node) {
+      if (!ray.intersectsBox(node.box)) return
+      if (node.children) {
+        visit(node.children[0])
+        visit(node.children[1])
+        return
+      }
+      for (let i=node.start;i<node.end;i+=3) {
+        a.fromBufferAttribute(points,indices[i])
+        b.fromBufferAttribute(points,indices[i+1])
+        c.fromBufferAttribute(points,indices[i+2])
+        if (!ray.intersectTriangle(a,b,c,true,hit)) continue
+        hit.applyMatrix4(mesh.matrixWorld)
+        const distance=picker.ray.origin.distanceTo(hit)
+        if (distance<picker.near || distance>picker.far || (closest && distance>=closest.distance)) continue
+        closest={object:mesh,point:hit.clone(),distance,faceIndex:i/3}
+      }
+    }
+    visit(root)
+    return closest
+  }
   function intersects(node:Node,ray:T.Ray,segment:T.Box3,farSquared:number):boolean {
     if (!segment.intersectsBox(node.box) || !ray.intersectsBox(node.box)) return false
     if (node.children) return intersects(node.children[0],ray,segment,farSquared) ||
@@ -100,7 +143,7 @@ function indexMesh(mesh:T.Mesh) {
     }
     return false
   }
-  return {update,get index(){return index},
+  return {update,nearest,get index(){return index},
     blocks:(ray:T.Ray,segment:T.Box3,farSquared:number)=>intersects(root,ray,segment,farSquared)}
 }
 
@@ -120,7 +163,7 @@ export function createSightLines(scenery:T.Object3D[], residents:T.Group[]) {
     const weights=mesh.morphTargetInfluences
     const version=(mesh.geometry.getAttribute('position') as T.BufferAttribute).version
     if (!tree) {
-      entry.tree=staticTrees.get(mesh.geometry) ?? indexMesh(mesh)
+      entry.tree=terrain.get(mesh) ?? staticTrees.get(mesh.geometry) ?? indexMesh(mesh)
       if (!weights?.length) staticTrees.set(mesh.geometry,entry.tree)
     } else if (tree.index!==mesh.geometry.index || version!==entry.version ||
       weights?.some((weight,i)=>weight!==entry.weights[i])) {
