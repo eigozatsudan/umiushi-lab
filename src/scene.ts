@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {shadeSand} from './substrate'
-import {onTankTap} from './tankTap'
+import {onTankTap, tankPoint} from './tankTap'
 import {pickNearbySpecimen, pickVisible} from './sightLines'
 import type {CaptureObservation} from './observationJournal'
 import {createAquarium} from './aquarium'
@@ -9,6 +9,7 @@ import {createFishSchool} from './fish'
 import {startupPopulation} from './populationStore'
 import {createLightingController} from './lightingController'
 import {createCameraController} from './cameraController'
+import {createViewResolution} from './observationView'
 import {createSpecimenManager} from './specimenManager'
 
 export async function startScene(canvas: HTMLCanvasElement, compactLayout: MediaQueryList, onFirstFrame?:()=>void): Promise<CaptureObservation> {
@@ -47,18 +48,15 @@ export async function startScene(canvas: HTMLCanvasElement, compactLayout: Media
   const manager=createSpecimenManager(scene,aquarium,heightAt,surfaceSwimmers,residents,
     lighting.moonReflection,lighting.takePortrait,reduced,provisional)
   scene.add(tank,...manager.roots,lighting.room.group)
-  function updatePixelRatio() {
-    const ratio=Math.min(devicePixelRatio,mobile.matches ? 1.5 : 2)
-    if (renderer.getPixelRatio()!==ratio) renderer.setPixelRatio(ratio)
-    particles.material.uniforms.pixelRatio.value=ratio
-  }
-  updatePixelRatio()
-  mobile.addEventListener('change',updatePixelRatio)
   const view=createCameraController(renderer,aquarium,heightAt,snail.group,manager,reduced,compactLayout)
   const {camera,waterBounds}=view
+  const viewResolution=createViewResolution()
   let running=false, inView=true
 
-  function renderView(time:number) {
+  function renderView(time:number,photo=false) {
+    const ratio=viewResolution(camera,mobile.matches,devicePixelRatio,photo)
+    if (renderer.getPixelRatio()!==ratio) renderer.setPixelRatio(ratio)
+    particles.material.uniforms.pixelRatio.value=ratio
     const following=view.mode==='specimen'
     fish.group.visible=showFish && !following
     if (fishToggle.disabled!==following) fishToggle.disabled=following
@@ -84,9 +82,9 @@ export async function startScene(canvas: HTMLCanvasElement, compactLayout: Media
   canvas.after(ripple)
   const picker=new T.Raycaster()
   const scenery = [...aquarium.surfaces,aquarium.seaweed.group,snail.group,fish.group,manager.feeding.food]
-  onTankTap(canvas,(x,y,pointerType)=>{
-    const rect=canvas.getBoundingClientRect()
-    const tap=new T.Vector2((x-rect.left)/rect.width*2-1,1-(y-rect.top)/rect.height*2)
+  onTankTap(canvas,(clientX,clientY,pointerType,rect)=>{
+    const {x,y,width,height}=tankPoint(clientX,clientY,rect,viewport.classList.contains('rotated'))
+    const tap=new T.Vector2(x/width*2-1,1-y/height*2)
     const objects=[...manager.roots,...scenery]
     picker.setFromCamera(tap,camera)
     const hit=pickVisible(picker,objects)
@@ -95,13 +93,13 @@ export async function startScene(canvas: HTMLCanvasElement, compactLayout: Media
     let root:T.Object3D|null=hit?.object ?? null
     while (root && root.parent!==scene && root!==fish.group) root=root.parent
     if (pointerType==='touch' && view.mode==='overview' && (!root || root===tank)) {
-      root=pickNearbySpecimen(tap,camera,rect.width,rect.height,manager.specimens,objects)
+      root=pickNearbySpecimen(tap,camera,width,height,manager.specimens,objects)
     }
     if (root===fish.group) {
       if (!reduced.matches) fish.startle(hit?.object)
     } else manager.tap(root)
-    ripple.style.left=(x-rect.left)+'px'
-    ripple.style.top=(y-rect.top)+'px'
+    ripple.style.left=x+'px'
+    ripple.style.top=y+'px'
     ripple.getAnimations().forEach(animation=>animation.cancel())
     ripple.animate([
       {opacity:.85, transform:'translate(-50%,-50%) scale(1)'},
@@ -112,7 +110,6 @@ export async function startScene(canvas: HTMLCanvasElement, compactLayout: Media
   let previous=0
   function frame(time:number){
     if(time-previous < (mobile.matches?32:15))return
-    updatePixelRatio()
     const seconds=previous===0?0:Math.min((time-previous)/1000,.1)
     previous=time
     if (!reduced.matches) aquarium.waterSurface.material.uniforms.phase.value+=seconds*.54
@@ -164,7 +161,7 @@ export async function startScene(canvas: HTMLCanvasElement, compactLayout: Media
   visibility()
   return ()=>{
     if (renderer.getContext().isContextLost()) throw new Error('WebGL context lost')
-    renderView(performance.now())
+    renderView(performance.now(),true)
     return {
       view:view.mode,
       specimen:manager.observationLabel,

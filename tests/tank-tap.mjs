@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict'
-import {onTankTap} from '../src/tankTap.ts'
+import {onTankTap,tankPoint} from '../src/tankTap.ts'
 import {BoxGeometry, Group, Mesh, PerspectiveCamera, Raycaster, Vector2, Vector3} from 'three'
 import {pickNearbySpecimen, pickVisible} from '../src/sightLines.ts'
 
 const canvas=new EventTarget()
-canvas.getBoundingClientRect=()=>({left:10,right:110,top:20,bottom:100})
+const rect={left:10,right:110,top:20,bottom:100,width:100,height:80}
+canvas.getBoundingClientRect=()=>rect
+assert.deepEqual(tankPoint(20,45,rect,false),{x:10,y:25,width:100,height:80})
+assert.deepEqual(tankPoint(20,45,rect,true),{x:25,y:90,width:80,height:100})
 const taps=[]
 onTankTap(canvas,(x,y,pointerType)=>taps.push([x,y,pointerType]))
 

@@ -1,5 +1,17 @@
 import * as T from 'three'
 
+// Looking down through the surface shades much of the screen twice. Separate
+// thresholds keep small tilts from reallocating the drawing buffer each frame.
+export function createViewResolution() {
+  const direction=new T.Vector3()
+  let overhead=false
+  return (camera:T.Camera,mobile:boolean,deviceRatio:number,photo=false)=>{
+    overhead=mobile && camera.getWorldDirection(direction).y<(overhead ? -.75 : -.85)
+    const limit=mobile ? 1.5 : 2
+    return Math.min(deviceRatio,overhead && !photo ? 1 : limit)
+  }
+}
+
 // Keep the user's zoom relative to the fitted view. A temporary distance limit
 // (for example in portrait fullscreen) applies only to the rendered frame.
 export function createViewZoom() {

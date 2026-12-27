@@ -1,5 +1,5 @@
 import {populationLimit, species, validResidentNumber, type Species} from './species'
-import {highestObservedNumber} from './observationJournal'
+import {highestObservedNumber} from './observationStore'
 
 export {populationLimit}
 export type Resident={kind:Species, number:number}
@@ -10,6 +10,14 @@ export type PopulationOperation=PopulationEdit|'recover'
 type Population={residents:Resident[], lastNumber:number}
 
 const initialKinds:Species[]=['blue','blue','blue','dancer','leaf','dragon','anna','exoptata','verconis']
+
+export function sameResident(a:Resident,b:Resident) {
+  return a.number===b.number && a.kind===b.kind
+}
+
+export function sameRoster(a:readonly Resident[],b:readonly Resident[]) {
+  return a.length===b.length && a.every((resident,i)=>sameResident(resident,b[i]))
+}
 
 function validResidents(value:unknown):value is Resident[] {
   if (!Array.isArray(value) || value.length>populationLimit) return false

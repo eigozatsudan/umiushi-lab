@@ -10,7 +10,7 @@ import {species, type Species} from './species'
 import {createSurfaceDrift, freeSurfaceOffset} from './surfaceDrift'
 import {createSeaSlug} from './seaSlug'
 import {setupPopulationEditor} from './population'
-import {populationLimit, type Resident} from './populationStore'
+import {populationLimit, sameResident, sameRoster, type Resident} from './populationStore'
 
 type Crawl=ReturnType<typeof createCrawl>
 export type Specimen=Resident & ReturnType<typeof createSeaSlug> & {
@@ -102,7 +102,6 @@ export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof c
   const {updatePose,sandTrails}=createPoseUpdater(aquarium,feeding,leaders,reduced,allowAutomaticStart)
   let pendingRoster:Resident[]|undefined
   let spacing:{saved:Resident[], added:Specimen[], advance:(seconds:number)=>boolean, finish:()=>void}|undefined
-  const sameRoster=(a:Resident[],b:Resident[])=>a.length===b.length && a.every(({number,kind},i)=>b[i].number===number && b[i].kind===kind)
 
   function updatePosition() {
     previousButton.disabled=nextButton.disabled=specimens.length<2
@@ -201,9 +200,8 @@ export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof c
     } else select(specimens[0])
   }
   function reconcile(saved:Resident[],returningCrawler?:Crawl) {
-    for (const specimen of specimens) {
-      if (saved.some(r=>r.number===specimen.number && r.kind===specimen.kind)) unconfirmed.delete(specimen)
-    }
+    const next=specimens.filter(specimen=>saved.some(resident=>sameResident(resident,specimen)))
+    for (const specimen of next) unconfirmed.delete(specimen)
     if (pendingRoster) feeding.refreshSpongeStatus()
     pendingRoster=undefined
     if (spacing && sameRoster(saved,spacing.saved)) return
@@ -214,7 +212,6 @@ export function createSpecimenManager(scene:T.Scene,aquarium:ReturnType<typeof c
     }
     if (!interrupted && sameRoster(saved,specimens)) return
     const nextScale=residentCrawlScale(saved.filter(resident=>resident.kind!=='dragon').length)
-    const next=specimens.filter(specimen=>saved.some(({number,kind})=>number===specimen.number && kind===specimen.kind))
     const added:Specimen[]=[]
     for (const {kind,number} of saved) {
       if (next.some(specimen=>specimen.number===number)) continue

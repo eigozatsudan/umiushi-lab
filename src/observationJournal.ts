@@ -1,104 +1,7 @@
 import {setupPhotoViewer} from './photoViewer'
-import {populationLimit,validResidentNumber} from './species'
-
-type Observation = {
-  view?:'specimen'|'waterline'|'overview'
-  specimen:string
-  lighting:string
-  time:number
-  image:Blob
-}
+import {readPage, saveObservation, type Observation, type PagePosition} from './observationStore'
 
 export type CaptureObservation = () => Required<Omit<Observation,'image'>>
-
-function isReadableCard(card:Partial<Observation>|null):card is Observation {
-  return card?.image instanceof Blob && typeof card.specimen==='string' && typeof card.lighting==='string' &&
-    typeof card.time==='number' && Number.isFinite(new Date(card.time).getTime())
-}
-
-function openJournal(upgrade:boolean,onBlocked?:()=>void): Promise<IDBDatabase> {
-  return new Promise((resolve,reject)=>{
-    const request = upgrade ? indexedDB.open('umiushi-observations',2) : indexedDB.open('umiushi-observations')
-    request.onupgradeneeded = event=>{
-      const cards=event.oldVersion===0 ? request.result.createObjectStore('cards',{autoIncrement:true})
-        : request.transaction!.objectStore('cards')
-      if (request.result.version>=2) cards.createIndex('time','time')
-    }
-    request.onblocked = ()=>onBlocked?.()
-    request.onsuccess = ()=>{
-      const db=request.result
-      db.onversionchange=()=>db.close()
-      resolve(db)
-    }
-    request.onerror = ()=>reject(request.error)
-  })
-}
-
-async function useCards<T>(mode:IDBTransactionMode, operation:(cards:IDBObjectStore)=>IDBRequest<T>, upgrade=true,onBlocked?:()=>void):Promise<T> {
-  const db = await openJournal(upgrade,onBlocked)
-  try {
-    const transaction = db.transaction('cards',mode)
-    const request = operation(transaction.objectStore('cards'))
-    return await new Promise<T>((resolve,reject)=>{
-      transaction.oncomplete = ()=>resolve(request.result)
-      transaction.onabort = ()=>reject(transaction.error)
-    })
-  } finally {
-    db.close()
-  }
-}
-
-export async function highestObservedNumber() {
-  let highest=0
-  await useCards('readonly',cards=>{
-    const request=cards.openCursor()
-    request.onsuccess=()=>{
-      const cursor=request.result
-      if (!cursor) return
-      const specimen=cursor.value?.specimen
-      if (typeof specimen==='string') {
-        const number=Number(/^#(\d+)\s/.exec(specimen)?.[1])
-        if (validResidentNumber(number,populationLimit)) highest=Math.max(highest,number)
-      }
-      cursor.continue()
-    }
-    return request
-  },false)
-  return highest
-}
-
-type PagePosition = { time:IDBValidKey, id:IDBValidKey }
-
-async function readPage(before:PagePosition|undefined,onBlocked:()=>void) {
-  const records:{id:IDBValidKey,card:Observation}[]=[]
-  let next:PagePosition|undefined, hasMore=false, skipped=0, seen=0
-  await useCards('readonly',cards=>{
-    const index=cards.index('time')
-    if (!before) {
-      // Records without an indexable timestamp are absent from the time index.
-      const total=cards.count(), indexed=index.count()
-      indexed.onsuccess=()=>{skipped+=total.result-indexed.result}
-    }
-    const request=index.openCursor(before && IDBKeyRange.upperBound(before.time),'prev')
-    request.onsuccess=()=>{
-      const cursor=request.result
-      if (!cursor) return
-      if (before && indexedDB.cmp(cursor.key,before.time)===0) {
-        const order=indexedDB.cmp(cursor.primaryKey,before.id)
-        if (order>0) { cursor.continuePrimaryKey(before.time,before.id); return }
-        if (order===0) { cursor.continue(); return }
-      }
-      if (seen===24) { hasMore=true; return }
-      seen++
-      next={time:cursor.key,id:cursor.primaryKey}
-      if (isReadableCard(cursor.value)) records.push({id:cursor.primaryKey,card:cursor.value})
-      else skipped++
-      cursor.continue()
-    }
-    return request
-  },true,onBlocked)
-  return {records,next,hasMore,skipped}
-}
 
 export function setupObservationJournal(canvas:HTMLCanvasElement) {
   let capture:CaptureObservation|undefined
@@ -156,8 +59,29 @@ export function setupObservationJournal(canvas:HTMLCanvasElement) {
   function recordLabel(id:IDBValidKey) {
     return typeof id==='number' ? '記録'+id : '記録（旧形式）'+(++importedCount)
   }
+  // Match the time index's descending (time, primary key) order, including
+  // legacy structured keys. Unsaved cards lead other cards at the same time.
+  const recordKeys=new WeakMap<Element,IDBValidKey>()
+  function placeCard(figure:HTMLElement,time:number,id?:IDBValidKey) {
+    figure.dataset.time=String(time)
+    if (id!==undefined) recordKeys.set(figure,id)
+    function newerThan(other:Element) {
+      const otherTime=Number(other.getAttribute('data-time'))
+      if (time!==otherTime) return time>otherTime
+      const otherId=recordKeys.get(other)
+      return id===undefined || (otherId!==undefined && indexedDB.cmp(id,otherId)>0)
+    }
+    // History pages normally append without scanning the gallery.
+    const oldest=gallery.lastElementChild
+    if (!oldest || !newerThan(oldest)) gallery.append(figure)
+    else {
+      let next=gallery.firstElementChild
+      while (next && !newerThan(next)) next=next.nextElementSibling
+      gallery.insertBefore(figure,next)
+    }
+  }
   async function saveCard(card:Observation) {
-    const id=await useCards('readwrite',cards=>cards.add(card),true,showMigrationWait)
+    const id=await saveObservation(card,showMigrationWait)
     if (migrationBlocked) {
       migrationBlocked=false
       historyStatus.textContent=''
@@ -186,6 +110,7 @@ export function setupObservationJournal(canvas:HTMLCanvasElement) {
           enlarge.setAttribute('aria-label',label+recordLabel(id))
           retry.remove()
           notice.remove()
+          placeCard(figure,card.time,id)
           enlarge.focus({preventScroll:true})
         }
         if (captureText.textContent==='一時表示のみ') captureText.textContent=captureLabel
@@ -243,14 +168,7 @@ export function setupObservationJournal(canvas:HTMLCanvasElement) {
     },{once:true})
     image.src = URL.createObjectURL(card.image)
     figure.append(enlarge,caption)
-    figure.dataset.time = String(card.time)
-    const oldest=gallery.lastElementChild
-    if (!oldest || Number(oldest.getAttribute('data-time'))>=card.time) gallery.append(figure)
-    else {
-      let next = gallery.firstElementChild
-      while (next && Number(next.getAttribute('data-time'))>card.time) next = next.nextElementSibling
-      gallery.insertBefore(figure,next)
-    }
+    placeCard(figure,card.time,id)
   }
 
   let before:PagePosition|undefined, skipped=0

@@ -24,10 +24,30 @@ function setupObservationControls() {
   return compactLayout
 }
 
+function setupViewportMenus() {
+  const menus=document.querySelectorAll<HTMLDetailsElement>('#viewport details')
+  function closeOutside(event:Event) {
+    menus.forEach(menu=>{
+      if (menu.open && !menu.contains(event.target as Node)) menu.open=false
+    })
+  }
+  document.addEventListener('pointerdown',closeOutside)
+  document.addEventListener('focusin',closeOutside)
+  // Dismiss the open menu before Escape reaches the fullscreen fallback.
+  document.addEventListener('keydown',event=>{
+    if (event.key!=='Escape') return
+    const menu=document.querySelector<HTMLDetailsElement>('#viewport details[open]')
+    if (!menu) return
+    event.preventDefault()
+    event.stopPropagation()
+    menu.open=false
+    menu.querySelector('summary')!.focus()
+  },true)
+}
+
 function setupMenus() {
+  setupViewportMenus()
   const feed=document.querySelector<HTMLDetailsElement>('#feed-menu')!
-  // Leave placement mode before its controls disappear outside the viewport.
-  document.getElementById('fullscreen')!.addEventListener('click',()=>{feed.open=false})
   document.querySelectorAll<HTMLButtonElement>('nav button[aria-controls]').forEach(button=>{
     const dialog=document.getElementById(button.getAttribute('aria-controls')!) as HTMLDialogElement
     button.onclick=()=>{
@@ -70,7 +90,7 @@ async function openAquarium() {
   const compactLayout=setupObservationControls()
   setupMenus()
   setupMusic()
-  setupFullscreen(document.getElementById('viewport')!,canvas,document.querySelector<HTMLButtonElement>('#fullscreen')!)
+  setupFullscreen(document.getElementById('viewport')!,canvas)
   // The gallery can be opened even while the scene or its roster is loading.
   const connectCamera=setupObservationJournal(canvas)
   let errorMessage = '水槽を読み込めませんでした。通信環境を確認して、ページを再読み込みしてください。'

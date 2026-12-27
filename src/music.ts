@@ -93,17 +93,5 @@ export function setupMusic() {
     // Remember the user's starting track, not each automatic transition.
     try { localStorage.setItem('umiushi-music',song.value) } catch { /* This visit only. */ }
   }
-  function closeOutside(event:Event) {
-    if (picker.open && !picker.contains(event.target as Node)) picker.open=false
-  }
-  document.addEventListener('click',closeOutside)
-  document.addEventListener('focusin',closeOutside)
-  document.addEventListener('keydown',event=>{
-    if (!picker.open || event.key!=='Escape') return
-    event.preventDefault()
-    event.stopPropagation()
-    picker.open=false
-    summary.focus({preventScroll:true})
-  },true)
   updatePicker()
 }

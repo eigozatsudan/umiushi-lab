@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {createLeafRhinophore} from './leafSlug.ts'
+import {disposeMeshGroup} from './disposeMeshGroup.ts'
 import {skinGrain} from './mantleSkin.ts'
 import {createRhinophore, createTentacle, createGillPlume, createCerataFan, createOralLobe, createAppendageDetail} from './slugDetails.ts'
 
@@ -298,17 +299,9 @@ export function createSeaSlug(variant = 0, species: Species = 'blue') {
     return {center,corners}
   }
   function dispose() {
-    slug.removeFromParent()
-    const geometries=new Set<T.BufferGeometry>(), materials=new Set<T.Material>()
-    slug.traverse(part=>{
-      if (!(part instanceof T.Mesh)) return
-      geometries.add(part.geometry)
-      for (const material of Array.isArray(part.material) ? part.material : [part.material]) materials.add(material)
-    })
     body.material.map?.dispose()
     if (body.material.bumpMap!==skinGrain) body.material.bumpMap?.dispose()
-    for (const geometry of geometries) geometry.dispose()
-    for (const material of materials) material.dispose()
+    disposeMeshGroup(slug)
   }
   return {slug, poseBody, poseBite, mouthPosition, footPosition, footRadius, settleOnGround, viewSamples, viewBounds,
     setDetail:createAppendageDetail(slug), dispose}

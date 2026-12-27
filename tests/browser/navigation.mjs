@@ -22,6 +22,8 @@ try {
   await page.goto('http://127.0.0.1:'+server.httpServer.address().port)
   await page.locator('#tank-status').waitFor({state:'detached'})
   const tank=page.locator('#tank')
+  const touchHints=page.locator('#tank-controls .touch-hint')
+  assert.match(await touchHints.innerText(),/2本指で上下左右に移動/)
   assert.equal((await tank.boundingBox()).width,390)
   assert((await tank.boundingBox()).height>300)
   const focused=locator=>locator.evaluate(el=>document.activeElement===el)
@@ -67,6 +69,59 @@ try {
   assert(await focused(page.locator('#fullscreen')))
   assert.equal((await tank.boundingBox()).width,screen.width,'The rim should disappear after exiting fullscreen')
 
+  const rotate=page.locator('#rotate-screen')
+  await rotate.tap()
+  assert.equal(await rotate.getAttribute('aria-pressed'),'true')
+  assert(await tank.evaluate(el=>el.clientWidth>el.clientHeight))
+  assert.deepEqual(await tank.boundingBox(),glass)
+  assert(await touchHints.isVisible())
+  // In the clockwise view, moving down the phone is a horizontal drag.
+  await tank.evaluate(async canvas=>{
+    const {PerspectiveCamera}=await import('/@id/three')
+    const {createControls}=await import('/src/controls.ts')
+    const camera=new PerspectiveCamera(35,canvas.clientWidth/canvas.clientHeight,.1,80)
+    camera.position.set(0,2,5)
+    window.orbitControls=createControls(camera,canvas,()=>{})
+    orbitControls.enableDamping=false
+  })
+  const touch=await page.context().newCDPSession(page)
+  const drag=async(points,dx,dy,spread=0)=>{
+    const send=(type,touchPoints)=>touch.send('Input.dispatchTouchEvent',{type,touchPoints})
+    await send('touchStart',points)
+    await send('touchMove',points.map(({x,y,id},i)=>({x:x+dx,y:y+dy+(i ? spread : -spread),id})))
+    await send('touchEnd',[])
+  }
+  const angles=()=>page.evaluate(()=>[orbitControls.getAzimuthalAngle(),orbitControls.getPolarAngle()])
+  const [yaw,pitch]=await angles()
+  const finger={x:170,y:330,id:1}
+  await drag([finger],0,30)
+  const [turned,level]=await angles()
+  assert(turned<yaw-.2 && Math.abs(level-pitch)<1e-6,'Rotated horizontal swipe')
+  await drag([finger],30,0)
+  const [same,tilted]=await angles()
+  assert(Math.abs(same-turned)<1e-6 && tilted>level+.05,'Rotated vertical swipe')
+  const pair=[finger,{x:170,y:460,id:2}]
+  await drag(pair,0,25)
+  assert(await page.evaluate(()=>orbitControls.target.x<-.1 && Math.abs(orbitControls.target.y-1)<1e-6),
+    'Parallel fingers should pan horizontally in the rotated view')
+  await drag(pair,20,0)
+  assert(await page.evaluate(()=>orbitControls.target.y<.9),'Vertical pan in the rotated view')
+  const distance=await page.evaluate(()=>orbitControls.getDistance())
+  await drag(pair,0,0,25)
+  assert(await page.evaluate(before=>orbitControls.getDistance()<before && visualViewport.scale===1,distance))
+  await touch.detach()
+  await page.evaluate(()=>orbitControls.dispose())
+  await page.locator('#orbit summary').tap()
+  await page.keyboard.press('Escape')
+  assert(await page.locator('#orbit button').first().isHidden())
+  assert(await page.locator('#fullscreen.expanded').isVisible())
+  await rotate.tap()
+  assert(await tank.evaluate(el=>el.clientWidth<el.clientHeight))
+  await rotate.tap()
+  await page.locator('#fullscreen').tap()
+  assert.equal(await rotate.getAttribute('aria-pressed'),'false')
+  assert(await page.locator('.actions #tank-controls').isVisible())
+
   await page.locator('#capture').tap()
   await page.locator('#saved-link').tap()
   await page.waitForURL('**/#journal')
@@ -91,6 +146,9 @@ try {
   for (const [width,height] of [[320,568],[568,320],[781,760],[961,750],[970,750],[1161,750],[1366,768]]) {
     await page.setViewportSize({width,height})
     await page.locator(width>780 ? '.bar #feed-menu' : '.observation-controls #feed-menu').waitFor()
+    assert(await touchHints.isVisible(),'Touch controls at '+width)
+    assert(await page.locator('.hud').evaluate(el=>el.getBoundingClientRect().right<=
+      document.querySelector('.viewport-actions').getBoundingClientRect().left),'Live indicator overlaps buttons at '+width)
     for (const name of ['全景に戻る','水面から見る','目印','小魚']) {
       assert(await page.getByRole('button',{name,exact:true}).isVisible(),name+' at '+width)
     }

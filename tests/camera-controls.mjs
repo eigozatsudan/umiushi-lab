@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {PerspectiveCamera} from 'three'
 import {createControls} from '../src/controls.ts'
-import {createViewZoom} from '../src/observationView.ts'
+import {createViewResolution,createViewZoom} from '../src/observationView.ts'
 
 const zoom=createViewZoom()
 zoom.remember(24,15)
@@ -11,7 +11,7 @@ zoom.remember(31.2,39)
 assert(Math.abs(zoom.distance(15,2.2,24)-12)<1e-10,'A fullscreen zoom adjustment must carry back to the panel')
 
 const canvas=Object.assign(new EventTarget(),{
-  style:{}, clientHeight:400, getRootNode(){return this},
+  style:{}, clientHeight:400, getRootNode(){return this}, closest(){return null},
   setPointerCapture(){}, releasePointerCapture(){},
 })
 const camera=new PerspectiveCamera(35,1.5,.1,80)
@@ -20,7 +20,7 @@ let manualMoves=0
 const controls=createControls(camera,canvas,()=>manualMoves++)
 function finger(type,id,x,y=150) {
   canvas.dispatchEvent(Object.assign(new Event(type),{
-    pointerId:id, pointerType:'touch', button:0, pageX:x, clientX:x, pageY:y, clientY:y,
+    pointerId:id, pointerType:'touch', isPrimary:id===1, button:0, pageX:x, clientX:x, pageY:y, clientY:y,
   }))
 }
 const originalDistance=controls.getDistance()
@@ -46,3 +46,48 @@ finger('pointerdown',1,100)
 finger('pointermove',1,125)
 finger('pointerup',1,125)
 assert.equal(manualMoves,2,'A one-finger orbit must allow manual framing')
+
+function pressArrow(key,shiftKey=false) {
+  const event=Object.assign(new Event('keydown',{cancelable:true}),{key,shiftKey})
+  canvas.dispatchEvent(event)
+  return event.defaultPrevented
+}
+controls.dispose()
+const lastPosition=camera.position.clone()
+assert(!pressArrow('ArrowRight'),'Disposed controls still intercept the keyboard')
+assert(camera.position.equals(lastPosition))
+finger('pointerdown',1,100)
+finger('pointermove',1,125)
+finger('pointerup',1,125)
+assert.equal(manualMoves,2,'Disposed controls still observe drags')
+
+// Rebinding to the same canvas must produce one move per input.
+const left=Object.assign(new EventTarget(),{value:'left'})
+const menu={querySelectorAll:()=>[left]}
+const rebound=createControls(camera,canvas,()=>manualMoves++,menu)
+const start=camera.position.clone()
+left.dispatchEvent(new Event('click'))
+assert(pressArrow('ArrowRight'))
+assert(pressArrow('ArrowRight'))
+assert(camera.position.distanceTo(start)<1e-8,'One button turn should equal two keyboard turns')
+const target=rebound.target.clone()
+assert(pressArrow('ArrowUp',true))
+assert(rebound.target.y>target.y,'Shift + ArrowUp should pan upwards')
+assert.equal(manualMoves,6)
+rebound.dispose()
+left.dispatchEvent(new Event('click'))
+assert.equal(manualMoves,6,'Disposed controls still respond to the rotation buttons')
+
+const resolution=createViewResolution()
+camera.rotation.set(-Math.asin(.8),0,0)
+assert.equal(resolution(camera,true,3),1.5)
+camera.rotation.x=-Math.asin(.9)
+assert.equal(resolution(camera,true,3),1)
+camera.rotation.x=-Math.asin(.8)
+assert.equal(resolution(camera,true,3,true),1.5,'Snapshots retain the original resolution')
+assert.equal(resolution(camera,true,3),1,'Small tilts should not switch the buffer back')
+camera.rotation.x=-Math.asin(.7)
+assert.equal(resolution(camera,true,3),1.5)
+camera.rotation.x=-Math.PI/2
+assert.equal(resolution(camera,false,3),2)
+assert.equal(resolution(camera,true,.9),.9)

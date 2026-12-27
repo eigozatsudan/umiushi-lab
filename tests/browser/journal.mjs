@@ -161,7 +161,7 @@ try {
   await dialog.waitFor({state:'hidden'})
 
   // A later successful capture must not hide a previous failure. Retry the original blob once.
-  const failNextSave=()=>page.evaluate(()=>{
+  const failNextSave=(target=page)=>target.evaluate(()=>{
     const add=IDBObjectStore.prototype.add
     IDBObjectStore.prototype.add=function(...args) {
       IDBObjectStore.prototype.add=add
@@ -196,6 +196,40 @@ try {
   assert.equal(await failed.count(),1)
   assert.deepEqual((await titles.allTextContents()).slice(0,2),['撮影した個体4','撮影した個体3'])
   assert.deepEqual(errors,[])
+
+  // Two captures can share a clock tick. Live insertion and a retry must use
+  // the same tie-breaker as the descending IndexedDB cursor after reload.
+  const fresh=await browser.newPage()
+  await fresh.route('**/src/main.ts*',route=>route.fulfill({contentType:'text/javascript',body:''}))
+  const openFresh=async()=>{
+    await fresh.goto(url)
+    await fresh.evaluate(async()=>{
+      const {setupObservationJournal}=await import('/src/observationJournal.ts')
+      let shot=0
+      const connect=setupObservationJournal(document.querySelector('#tank'))
+      connect(()=>({view:'specimen',specimen:'同時刻'+(++shot),time:100,lighting:'昼'}))
+    })
+  }
+  await openFresh()
+  const shots=fresh.locator('#observation-cards figcaption strong')
+  for (let i=1;i<=2;i++) {
+    await fresh.locator('#capture').click()
+    await shots.nth(i-1).waitFor()
+  }
+  assert.deepEqual(await shots.allTextContents(),['同時刻2','同時刻1'])
+  await failNextSave(fresh)
+  await fresh.locator('#capture').click()
+  const retryThird=fresh.getByRole('button',{name:'再保存',exact:true})
+  await retryThird.waitFor()
+  await fresh.locator('#capture').click()
+  await shots.nth(3).waitFor()
+  await retryThird.click()
+  await retryThird.waitFor({state:'detached'})
+  const liveOrder=await shots.allTextContents()
+  await openFresh()
+  await shots.nth(3).waitFor()
+  assert.deepEqual(liveOrder,await shots.allTextContents())
+  assert.deepEqual(liveOrder,['同時刻3','同時刻4','同時刻2','同時刻1'])
 } finally {
   await browser?.close()
   await server.close()

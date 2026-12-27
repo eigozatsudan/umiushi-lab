@@ -2,7 +2,7 @@ import {limitX,limitZ} from './tankDimensions.ts'
 import * as T from 'three'
 import {crawlSpeed} from './crawl.ts'
 import {canEnterLane, canPassFeeder, clearFeedingPath, clearsDisk, clearsLane, findFeedingRoute, residentRadius, type FeedingObstacles, type FeedingSeat} from './feedingRoute.ts'
-import {clearFood} from './food.ts'
+import {disposeMeshGroup} from './disposeMeshGroup.ts'
 import {blueBiteReach} from './species.ts'
 
 export {createSurfaceMeal} from './surfaceMeal.ts'
@@ -380,5 +380,5 @@ export function createSpongeMeal(slug:T.Group, point:T.Vector3, heightAt:HeightA
     retryIn=0
   }
   return {food,advance,graze,tryEater,patrolGround,canPass,canPlace,returnToPatrol,get onPatrol(){return onPatrol},
-    get steering(){return steering},get waiting(){return onPatrol && !route},get stage(){return stage},dispose:()=>clearFood(food)}
+    get steering(){return steering},get waiting(){return onPatrol && !route},get stage(){return stage},dispose:()=>disposeMeshGroup(food)}
 }

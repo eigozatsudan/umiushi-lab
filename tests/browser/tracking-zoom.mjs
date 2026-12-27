@@ -60,7 +60,17 @@ try {
     const retained=settle()
     click('focus')
     click('focus')
-    return {automatic,manual,initial,zoom,expanded,retained,refocused:offset().length()}
+    const refocused=offset().length()
+    // Turn around the tracked animal and let the tracker advance between steps.
+    const start=offset()
+    const press=value=>{
+      document.querySelector('#orbit [value="'+value+'"]').click()
+      view.advance(.05)
+      return offset()
+    }
+    const left=press('left'), right=press('right'), up=press('up'), down=press('down')
+    const turns={left:left.angleTo(start),right:right.distanceTo(start),up:up.y-start.y,down:down.distanceTo(start)}
+    return {automatic,manual,initial,zoom,expanded,retained,refocused,turns,mode:view.mode}
   })
   assert(result.automatic<1e-6,'Small body movements shifted the tracking camera')
   assert(Math.abs(result.zoom/result.initial-.8)<1e-6,'The zoom button stopped working')
@@ -68,6 +78,10 @@ try {
   assert(result.expanded>1.4*result.initial,'The camera did not leave room for a larger pose')
   assert(Math.abs(result.retained-result.expanded)<1e-5,'The camera zoomed back during the return stroke')
   assert(Math.abs(result.refocused-result.initial)<1e-6,'New tracking inherited the previous distance')
+
+  const {turns}=result
+  assert.equal(result.mode,'specimen')
+  assert(turns.left>.1 && turns.up>.05 && turns.right<1e-6 && turns.down<1e-6,JSON.stringify(turns))
 } finally {
   await browser?.close()
   await server.close()

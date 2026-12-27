@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {clearFood} from './food.ts'
+import {disposeMeshGroup} from './disposeMeshGroup.ts'
 import {clearsJelly,surfacePoint} from './surfaceDrift.ts'
 import {footprintScale,waterLevel} from './tankDimensions.ts'
 
@@ -29,7 +29,7 @@ export function createSurfaceMeal(slug:T.Group, progress:number, swimmers:T.Grou
   }
   driftWithEater(progress)
   if (swimmers.some(other=>!clearsJelly(other.position.x,other.position.z,food.position,other.scale.x))) {
-    clearFood(food)
+    disposeMeshGroup(food)
     return
   }
   function advance(seconds:number, progress:number, reduced:boolean) {
@@ -67,5 +67,5 @@ export function createSurfaceMeal(slug:T.Group, progress:number, swimmers:T.Grou
     grasp.y-=.145*bell.scale.y*food.scale.x
     food.position.lerp(grasp,T.MathUtils.smoothstep(mealTime,0,1.4))
   }
-  return {food,advance,holdAtMouth,get stage(){return stage},dispose:()=>clearFood(food)}
+  return {food,advance,holdAtMouth,get stage(){return stage},dispose:()=>disposeMeshGroup(food)}
 }

@@ -4,6 +4,7 @@ import {createOverviewFraming, createViewZoom, keepCameraAboveGround, startObser
 import {createSpecimenMarker} from './specimenMarker'
 import {createSightLines} from './sightLines'
 import {createControls, waterlinePolarLimit} from './controls'
+import {isTankExpanded} from './fullscreen'
 import type {createAquarium} from './aquarium'
 import type {createGroundHeight} from './ground'
 import type {createSpecimenManager, Specimen} from './specimenManager'
@@ -12,8 +13,8 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
   heightAt:ReturnType<typeof createGroundHeight>,snail:T.Group,manager:ReturnType<typeof createSpecimenManager>,
   reduced:MediaQueryList,compactLayout:MediaQueryList) {
   const canvas=renderer.domElement
-  const viewport=canvas.parentElement!
-  const viewer=viewport.parentElement!
+  const tankView=canvas.parentElement!
+  const viewer=canvas.closest<HTMLElement>('.viewer')!
   const {tank}=aquarium
   const {roots,surfaceSwimmer}=manager
   let following=false
@@ -27,7 +28,7 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
   const controls=createControls(camera,canvas,()=>{
     autoView=false
     manualGesture=true
-  })
+  },tankView.querySelector<HTMLElement>('#orbit')!)
   const defaultPolarLimit=controls.maxPolarAngle
   const waterlineButton=document.querySelector<HTMLButtonElement>('#waterline')!
   let waterlineView=false
@@ -147,7 +148,8 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
     updateActions()
   }
   function resize(){
-    const {width,height}=canvas.getBoundingClientRect()
+    // The screen toggle turns the whole view. Render in its local axes.
+    const width=canvas.clientWidth, height=canvas.clientHeight
     if (!width || !height) return
     search=undefined
     turnTo=undefined
@@ -166,13 +168,13 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
     camera.position.copy(controls.target).add(offset)
     controls.update()
     if (interacting) gestureDistance=controls.getDistance()
-    if (following && compactLayout.matches && !document.fullscreenElement && !document.documentElement.classList.contains('tank-expanded')) {
+    if (following && compactLayout.matches && !isTankExpanded()) {
       viewer.scrollIntoView({block:'nearest'})
     }
   }
   resize()
   reset()
-  new ResizeObserver(()=>{resize()}).observe(canvas.parentElement!)
+  new ResizeObserver(()=>{resize()}).observe(canvas)
   document.getElementById('reset')!.onclick=()=>reset()
   waterlineButton.onclick=()=>reset(!waterlineView)
   function startSearch(selected:Specimen,center:T.Vector3,from:T.Vector3,allowHidden:number) {
@@ -263,7 +265,7 @@ export function createCameraController(renderer:T.WebGLRenderer,aquarium:ReturnT
   }
   document.getElementById('zoomin')!.onclick=()=>zoom(.8)
   document.getElementById('zoomout')!.onclick=()=>zoom(1.25)
-  viewport.addEventListener('keydown',event=>{
+  tankView.addEventListener('keydown',event=>{
     if (event.ctrlKey || event.metaKey || event.altKey) return
     if (event.key!=='+' && event.key!=='=' && event.key!=='-') return
     event.preventDefault()

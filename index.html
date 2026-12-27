@@ -39,37 +39,51 @@
         <button id="capture" disabled><svg class="icon" aria-hidden="true"><use href="/icons.svg#camera"/></svg><span>撮影する</span></button>
       </div>
       <div class="viewport" id="viewport">
-        <div class="tank-status" id="tank-status" role="status">
-          <span class="loading-ring" aria-hidden="true"></span>
-          <span id="loading-message">水槽を読み込んでいます…</span>
-        </div>
-        <canvas id="tank" inert tabindex="0" aria-label="観察水槽" aria-keyshortcuts="Plus - =" aria-describedby="first-tip tank-controls"></canvas>
-        <span id="specimen-marker" hidden aria-hidden="true"></span>
-        <div class="hud"><strong>LIVE</strong><span>TANK 01</span></div>
-        <div class="viewport-actions" inert>
-          <button id="music-toggle" aria-pressed="false" title="「水のゆりかご」を再生">
-            <svg class="icon" aria-hidden="true"><use href="/icons.svg#music"/></svg>音楽<span aria-hidden="true">OFF</span>
-          </button>
-          <details id="music-picker">
-            <summary aria-label="曲を選ぶ" title="曲を選ぶ"><svg class="icon" aria-hidden="true"><use href="/icons.svg#down"/></svg></summary>
-            <div id="music-list" role="group" aria-label="水槽の音楽">
-              <button value="mizu-no-yurikago"><span>水のゆりかご</span><small>ピアノ</small><time datetime="PT1M36S">1:36</time></button>
-              <button value="sango-no-kokage"><span>珊瑚の木陰</span><small>アコースティックギター</small><time datetime="PT1M30S">1:30</time></button>
-              <button value="tsukiakari-no-umi"><span>月あかりの海</span><small>シンセとチェロ</small><time datetime="PT1M30S">1:30</time></button>
-              <label><input type="checkbox" id="music-sequence">3曲を順番に再生</label>
+        <div class="tank-view">
+          <div class="tank-status" id="tank-status" role="status">
+            <span class="loading-ring" aria-hidden="true"></span>
+            <span id="loading-message">水槽を読み込んでいます…</span>
+          </div>
+          <canvas id="tank" inert tabindex="0" aria-label="観察水槽" aria-keyshortcuts="Plus - =" aria-describedby="first-tip tank-controls"></canvas>
+          <span id="specimen-marker" hidden aria-hidden="true"></span>
+          <div class="hud"><strong>LIVE</strong><span>TANK 01</span></div>
+          <div class="viewport-actions" inert>
+            <button id="music-toggle" aria-pressed="false" title="「水のゆりかご」を再生">
+              <svg class="icon" aria-hidden="true"><use href="/icons.svg#music"/></svg>音楽<span aria-hidden="true">OFF</span>
+            </button>
+            <details id="music-picker">
+              <summary aria-label="曲を選ぶ" title="曲を選ぶ"><svg class="icon" aria-hidden="true"><use href="/icons.svg#down"/></svg></summary>
+              <div id="music-list" role="group" aria-label="水槽の音楽">
+                <button value="mizu-no-yurikago"><span>水のゆりかご</span><small>ピアノ</small><time datetime="PT1M36S">1:36</time></button>
+                <button value="sango-no-kokage"><span>珊瑚の木陰</span><small>アコースティックギター</small><time datetime="PT1M30S">1:30</time></button>
+                <button value="tsukiakari-no-umi"><span>月あかりの海</span><small>シンセとチェロ</small><time datetime="PT1M30S">1:30</time></button>
+                <label><input type="checkbox" id="music-sequence">3曲を順番に再生</label>
+              </div>
+            </details>
+            <audio id="music" loop preload="none"></audio>
+            <p id="music-status" role="status"></p>
+            <button id="rotate-screen" aria-pressed="false" aria-controls="viewport" aria-label="水槽の表示を90度回転" title="水槽の表示を90度回転"><svg class="icon" aria-hidden="true"><use href="/icons.svg#rotate-screen"/></svg>90°</button>
+            <button id="fullscreen" title="全画面" aria-controls="viewport"><svg class="icon" aria-hidden="true"><use href="/icons.svg#expand"/></svg><svg class="icon" aria-hidden="true"><use href="/icons.svg#collapse"/></svg><span class="sr-only">全画面</span></button>
+          </div>
+          <div class="camera-tools" inert>
+            <details id="orbit">
+              <summary title="視点を回転"><svg class="icon" aria-hidden="true"><use href="/icons.svg#orbit"/></svg>回転</summary>
+              <div role="group" aria-label="視点を回転">
+                <button value="left" aria-label="視点を左に回転"><svg class="icon" aria-hidden="true"><use href="/icons.svg#up"/></svg></button>
+                <button value="right" aria-label="視点を右に回転"><svg class="icon" aria-hidden="true"><use href="/icons.svg#up"/></svg></button>
+                <button value="up" aria-label="視点を上に回転"><svg class="icon" aria-hidden="true"><use href="/icons.svg#up"/></svg></button>
+                <button value="down" aria-label="視点を下に回転"><svg class="icon" aria-hidden="true"><use href="/icons.svg#up"/></svg></button>
+              </div>
+            </details>
+            <div class="zoom">
+              <button id="zoomout" title="縮小（−キー）" aria-label="縮小"><svg class="icon" aria-hidden="true"><use href="/icons.svg#minus"/></svg></button>
+              <button id="zoomin" title="拡大（＋キー）" aria-label="拡大"><svg class="icon" aria-hidden="true"><use href="/icons.svg#plus"/></svg></button>
             </div>
-          </details>
-          <audio id="music" loop preload="none"></audio>
-          <p id="music-status" role="status"></p>
-          <button id="fullscreen" title="全画面" aria-controls="viewport"><svg class="icon" aria-hidden="true"><use href="/icons.svg#expand"/></svg><svg class="icon" aria-hidden="true"><use href="/icons.svg#collapse"/></svg><span class="sr-only">全画面</span></button>
+          </div>
+          <span id="viewname" role="status"></span>
+          <span id="first-tip" hidden><span class="mouse-hint">ウミウシをクリックして選ぶ</span><span class="touch-hint">タップで個体を選ぶ</span></span>
+          <a id="saved-link" href="#journal" hidden>観察スケッチを見る</a>
         </div>
-        <div class="zoom" inert>
-          <button id="zoomout" title="縮小（−キー）" aria-label="縮小"><svg class="icon" aria-hidden="true"><use href="/icons.svg#minus"/></svg></button>
-          <button id="zoomin" title="拡大（＋キー）" aria-label="拡大"><svg class="icon" aria-hidden="true"><use href="/icons.svg#plus"/></svg></button>
-        </div>
-        <span id="viewname" role="status"></span>
-        <span id="first-tip" hidden>ウミウシを<span class="mouse-hint">クリック</span><span class="touch-hint">タップ</span>して選ぶ</span>
-        <a id="saved-link" href="#journal" hidden>観察スケッチを見る</a>
       </div>
       <div class="actions" inert>
         <div class="view-tools">
@@ -81,7 +95,7 @@
         <div id="tank-controls">
           <svg class="icon" aria-hidden="true"><use href="/icons.svg#mouse"/></svg>
           <span class="mouse-hint">ドラッグで回転　ホイールでズーム</span>
-          <span class="touch-hint">ドラッグで回転　2本指で移動・ズーム</span>
+          <span class="touch-hint"><span><b>1本指</b>で回転</span><span><b>2本指</b>で上下左右に移動</span><span><b>ピンチ</b>でズーム</span></span>
           <span id="tap-hint">タップで起こす</span>
         </div>
       </div>
@@ -173,11 +187,13 @@
     <div class="dialog-body">
       <h3>水槽を見回す</h3>
       <dl class="gestures">
-        <div><dt>回転</dt><dd>ドラッグ、または矢印キー</dd></div>
-        <div><dt>ズーム</dt><dd>ホイール、ピンチ、または ＋ / − キー</dd></div>
-        <div><dt>移動</dt><dd>右ドラッグ、2本指でスライド、または Shift ＋ 矢印キー</dd></div>
+        <div><dt>視点の回転</dt><dd>1本指で上下左右になぞるか、水槽右下の「回転」を開いて矢印を押します。</dd></div>
+        <div><dt>水平移動</dt><dd>2本指の間隔を保ったまま、左右に滑らせます。</dd></div>
+        <div><dt>垂直移動</dt><dd>2本指の間隔を保ったまま、上下に滑らせます。</dd></div>
+        <div><dt>ズーム</dt><dd>2本指を広げると拡大し、つまむと縮小します。水槽右下の ＋ / − も使えます。</dd></div>
+        <div><dt>縦横の切替</dt><dd>水槽右上の「90°」で表示を横に回して全画面にします。もう一度押すと元の向きに戻ります。</dd></div>
       </dl>
-      <p>キー操作は水槽を選択してから使えます。「全景に戻る」で最初の視点に戻ります。</p>
+      <p>マウスではドラッグで回転、右ドラッグで移動、ホイールでズームします。水槽を選択すると、矢印キーで回転、Shift ＋ 矢印キーで移動、＋ / − キーでズームできます。「全景に戻る」で最初の視点に戻ります。</p>
       <p>水槽右上の「音楽」の横にある「⌄」で曲を選び、「音楽」で再生・一時停止します。「3曲を順番に再生」にチェックを入れると、選んだ曲から順に繰り返し流れます。チェックを外すと今の曲を繰り返します。ページを開いたときはOFFです。</p>
       <p>「小魚」で3匹の魚を表示・非表示にできます。魚をタップすると、その魚が先に泳ぎ出し、ほかの2匹も少し遅れて反応します。ウミウシの追跡中は小魚が一時的に隠れます。</p>
       <h3>個体を追いかける</h3>
@@ -191,6 +207,11 @@
   <dialog id="updates" class="info-dialog release-notes" aria-labelledby="updates-title">
     <div class="dialog-heading"><h2 id="updates-title"><svg class="icon" aria-hidden="true"><use href="/icons.svg#history"/></svg>更新履歴</h2><form method="dialog"><button aria-label="閉じる" autofocus><svg class="icon" aria-hidden="true"><use href="/icons.svg#close"/></svg></button></form></div>
     <ol class="dialog-body" aria-label="機能追加の記録">
+      <li>
+        <time datetime="2026-12-27">2026年12月27日</time>
+        <h2>水槽の縦横切り替えと視点の回転</h2>
+        <p>水槽右上の「90°」で縦向きと横向きを切り替えられます。右下の「回転」を開くと、矢印で上や横から観察できます。スマホでは水槽の下に操作の案内が付きました。2本指をそろえて滑らせると、視点を上下左右に移動できます。</p>
+      </li>
       <li>
         <time datetime="2026-12-26">2026年12月26日</time>
         <h2>ミカドウミウシの丸みと海藻のしなり</h2>

@@ -1,5 +1,6 @@
 import {species, type Species} from './species'
-import {InvalidPopulationError, PopulationNumberLimitError, populationLimit, readPopulation, type Resident, type PopulationOperation} from './populationStore'
+import {InvalidPopulationError, PopulationNumberLimitError, populationLimit, readPopulation, sameRoster,
+  type Resident, type PopulationOperation} from './populationStore'
 
 export function setupPopulationEditor(residents:Resident[],selectedNumber:()=>number|undefined,
   reconcile:(saved:Resident[])=>void, spacing=()=>false) {
@@ -51,8 +52,7 @@ export function setupPopulationEditor(residents:Resident[],selectedNumber:()=>nu
     }
     total.textContent='合計 '+committed.length+' / '+populationLimit+'匹'
     count.textContent=String(residents.length)
-    const placed=committed.length===residents.length && committed.every(({number,kind},i)=>
-      residents[i].number===number && residents[i].kind===kind)
+    const placed=sameRoster(committed,residents)
     const pending=spacing() ? '構成を保存しました。個体がゆっくり間隔を空けています。'
       : '構成を保存しました。給餌中の個体が巡回路に戻ると、水槽に反映されます。'
     notice.textContent=state==='loading' ? '保存した構成を確認中です。読み込みが終わると個体数を変更できます。'
